@@ -1,20 +1,21 @@
 import obsidianmd from "eslint-plugin-obsidianmd";
-import globals from "globals";
 import { defineConfig, globalIgnores } from "eslint/config";
+import globals from "globals";
+import tseslint from "typescript-eslint";
 
 export default defineConfig(
   globalIgnores([
-    "node_modules",
-    "dist",
-    "package.json",
+    "**/node_modules",
+    "**/dist",
+    "**/.wrangler",
+    "**/package.json",
     "pnpm-lock.yaml",
-    "tsconfig.json",
+    "**/tsconfig*.json",
+    "**/wrangler.jsonc",
+    "plans",
   ]),
   {
     languageOptions: {
-      globals: {
-        ...globals.browser,
-      },
       parserOptions: {
         projectService: {
           allowDefaultProject: ["manifest.json", "versions.json"],
@@ -24,13 +25,18 @@ export default defineConfig(
       },
     },
   },
-  ...obsidianmd.configs.recommended,
   {
-    files: ["*.ts"],
-    languageOptions: {
-      globals: {
-        ...globals.node,
-      },
-    },
+    files: ["packages/plugin/**", "*.ts", "*.mts", "manifest.json", "LICENSE"],
+    extends: [obsidianmd.configs.recommended],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
+    files: ["packages/plugin/*.ts", "*.ts", "*.mts"],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
+    files: ["packages/auth-worker/**/*.ts"],
+    extends: [tseslint.configs.recommendedTypeChecked],
+    languageOptions: { globals: { ...globals.serviceworker } },
   },
 );

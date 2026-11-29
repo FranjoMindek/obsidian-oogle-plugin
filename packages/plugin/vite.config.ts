@@ -5,14 +5,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig, type ViteUserConfig } from "vitest/config";
-import manifest from "./manifest.json" with { type: "json" };
+import manifest from "../../manifest.json" with { type: "json" };
 
 export default defineConfig(({ mode }): ViteUserConfig => {
   const isProduction = mode === "production";
-  const env = loadEnv(mode, process.cwd(), "");
-  const vaultPluginDir = isProduction
+  const env = loadEnv(mode, import.meta.dirname, ["VITE_", "OBSIDIAN_"]);
+  if (isProduction) requireEnv(env, REQUIRED_RELEASE_ENV);
+  const testVaultPluginDir = isProduction
     ? undefined
-    : resolveVaultPluginDir(env["OBSIDIAN_VAULT"]);
+    : resolveTestVaultPluginDir(env["OBSIDIAN_TEST_VAULT"]);
 
   return {
     define: {
@@ -22,7 +23,7 @@ export default defineConfig(({ mode }): ViteUserConfig => {
       lib: {
         entry: "src/main.ts",
         formats: ["cjs"],
-        fileName: "main.js",
+        fileName: () => "main.js",
       },
       outDir: OUT_DIR,
       emptyOutDir: true,
@@ -37,7 +38,9 @@ export default defineConfig(({ mode }): ViteUserConfig => {
     },
     plugins: [
       emitObsidianStaticAssets(),
-      ...(vaultPluginDir ? [copyPluginToVault(vaultPluginDir)] : []),
+      ...(testVaultPluginDir
+        ? [copyPluginToTestVault(testVaultPluginDir)]
+        : []),
     ],
     test: {
       include: ["test/**/*.test.ts"],
@@ -50,37 +53,51 @@ export default defineConfig(({ mode }): ViteUserConfig => {
   };
 });
 
-function resolveVaultPluginDir(
-  vaultPath: string | undefined,
+function requireEnv(
+  env: Record<string, string>,
+  names: readonly string[],
+): void {
+  const missing = names.filter((name) => !env[name]);
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing ${missing.join(", ")}. Set it in packages/plugin/.env or the environment.`,
+    );
+  }
+}
+
+function resolveTestVaultPluginDir(
+  testVaultPath: string | undefined,
 ): string | undefined {
-  if (!vaultPath) return undefined;
-  return path.join(vaultPath, ".obsidian", "plugins", manifest.id);
+  if (!testVaultPath) return undefined;
+  return path.join(testVaultPath, ".obsidian", "plugins", manifest.id);
 }
 
 function emitObsidianStaticAssets(): Plugin {
-  const presentObsidianStaticAssets = OBSIDIAN_STATIC_ASSETS.filter((file) =>
-    existsSync(file),
+  const presentObsidianStaticAssets = OBSIDIAN_STATIC_ASSETS.filter((asset) =>
+    existsSync(asset.source),
   );
   return {
     name: "emit-obsidian-static-assets",
     buildStart() {
-      presentObsidianStaticAssets.forEach((file) => this.addWatchFile(file));
+      presentObsidianStaticAssets.forEach((asset) =>
+        this.addWatchFile(asset.source),
+      );
     },
     async generateBundle() {
       for (const asset of presentObsidianStaticAssets) {
         this.emitFile({
           type: "asset",
-          fileName: asset,
-          source: await readFile(asset),
+          fileName: asset.fileName,
+          source: await readFile(asset.source),
         });
       }
     },
   };
 }
 
-function copyPluginToVault(pluginDir: string): Plugin {
+function copyPluginToTestVault(pluginDir: string): Plugin {
   return {
-    name: "copy-plugin-to-vault",
+    name: "copy-plugin-to-test-vault",
     async writeBundle(_options, bundle) {
       await mkdir(pluginDir, { recursive: true });
       await Promise.all(
@@ -95,8 +112,14 @@ function copyPluginToVault(pluginDir: string): Plugin {
 }
 
 const OUT_DIR = "dist";
+const REQUIRED_RELEASE_ENV = ["VITE_GOOGLE_CLIENT_ID", "VITE_AUTH_WORKER_URL"];
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // Obsidian requires these files (+ main.js) to be present.
-const OBSIDIAN_STATIC_ASSETS = ["manifest.json", "styles.css"];
+// The manifest stays at the repo root, where Obsidian looks for it.
+const OBSIDIAN_STATIC_ASSETS = [
+  { fileName: "manifest.json", source: path.join(REPO_ROOT, "manifest.json") },
+  { fileName: "styles.css", source: "styles.css" },
+];
 // Obsidian requires these to be external.
 const OBSIDIAN_EXTERNAL_MODULES = [
   "obsidian",

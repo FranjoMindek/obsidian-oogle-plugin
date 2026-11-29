@@ -3,7 +3,7 @@ import {
   PluginSettingTab,
   type SettingDefinitionItem,
 } from "obsidian";
-import { accountSettingDefinitions } from "./google/accounts/account-setting-definitions.ts";
+import { googleAccountsSettings } from "./google/accounts/settings/index.ts";
 import type OoglePlugin from "./main.ts";
 
 export class OogleSettingTab extends PluginSettingTab {
@@ -12,9 +12,16 @@ export class OogleSettingTab extends PluginSettingTab {
   constructor(app: App, plugin: OoglePlugin) {
     super(app, plugin);
     this.plugin = plugin;
+    plugin.register(
+      plugin.googleAccountManager.onAccountsChanged(() => this.update()),
+    );
   }
 
   override getSettingDefinitions(): SettingDefinitionItem[] {
-    return [accountSettingDefinitions(this.plugin.settings.accounts)];
+    return [
+      ...googleAccountsSettings(this.app, {
+        googleAccountManager: this.plugin.googleAccountManager,
+      }),
+    ];
   }
 }

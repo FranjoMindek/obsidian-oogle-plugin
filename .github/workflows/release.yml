@@ -18,21 +18,24 @@ jobs:
       - uses: jdx/mise-action@v5
 
       - name: Build plugin
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_AUTH_WORKER_URL: ${{ vars.VITE_AUTH_WORKER_URL }}
         run: |
           pnpm install --frozen-lockfile
-          pnpm build
+          pnpm --filter @oogle/plugin build
 
       - name: Check for optional styles
         id: styles
         run: |
-          [ -f dist/styles.css ] && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
+          [ -f packages/plugin/dist/styles.css ] && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
 
       - name: Attest build provenance
         uses: actions/attest@v4
         with:
           subject-path: |
-            dist/main.js
-            ${{ steps.styles.outputs.exists == 'true' && 'dist/styles.css' || '' }}
+            packages/plugin/dist/main.js
+            ${{ steps.styles.outputs.exists == 'true' && 'packages/plugin/dist/styles.css' || '' }}
 
       - name: Create release
         env:
@@ -43,4 +46,4 @@ jobs:
           gh release create "$tag" \
             --title="$tag" \
             --draft \
-            dist/main.js dist/manifest.json ${{ steps.styles.outputs.exists == 'true' && 'dist/styles.css' || '' }}
+            packages/plugin/dist/main.js packages/plugin/dist/manifest.json ${{ steps.styles.outputs.exists == 'true' && 'packages/plugin/dist/styles.css' || '' }}

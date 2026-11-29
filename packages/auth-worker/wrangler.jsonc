@@ -1,0 +1,9 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "oogle-auth",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": false },
+  // GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set with `wrangler secret put`.
+  "dev": { "port": 8787 },
+}

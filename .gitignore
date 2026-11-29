@@ -1,5 +1,5 @@
 # vscode
-.vscode 
+.vscode
 
 # Intellij
 *.iml
@@ -20,5 +20,17 @@ data.json
 # Exclude macOS Finder (System Explorer) View States
 .DS_Store
 
-# Local dev config
+# Local config, release values come from GitHub repository variables.
 .env
+.env.*
+!.env.example
+
+# Wrangler
+.wrangler
+.dev.vars
+
+# Scratch work
+.context
+
+# Agents
+plans

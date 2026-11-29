@@ -3,19 +3,29 @@
 Obsidian community plugin integrating Google Tasks, Calendar and Drive.
 Must work on desktop and mobile (`isDesktopOnly: false`).
 
+## Repo layout
+
+pnpm workspace:
+
+- `packages/plugin`: the Obsidian plugin.
+- `packages/auth-worker`: Cloudflare Worker serving the OAuth callback page and token proxy.
+- `manifest.json` and `versions.json` stay at the repo root, where Obsidian reads them.
+- Deployment config (Google client ID, auth worker URL) is never in code, so forks can self host. Local builds read `packages/plugin/.env`, releases read GitHub repository variables. Worker credentials are Wrangler secrets.
+
 ## Tooling
 
-- Tooling versions (Node, pnpm) are pinned in `mise.toml`.
-- Vite (library mode) builds a single CJS bundle into `dist/` (`main.js`, `manifest.json`, `styles.css`).
+- Tooling versions (Node, pnpm, etc.) are pinned in `mise.toml`.
+- Vite (library mode) builds a single CJS bundle into `packages/plugin/dist/` (`main.js`, `manifest.json`, `styles.css`).
+- Workers use Wrangler. `.dev.vars` holds local worker secrets.
 
 ```bash
-pnpm dev           # watch build
+pnpm dev           # plugin watch build
 pnpm build
 pnpm typecheck
-pnpm lint          # eslint-plugin-obsidianmd
+pnpm lint          # eslint-plugin-obsidianmd for the plugin, typescript-eslint for workers
 pnpm format        # prettier, .editorconfig
-pnpm test          # vitest
-pnpm bump 1.2.3    # updates package.json, manifest.json, versions.json
+pnpm test          # vitest in every package
+pnpm bump patch    # or minor, major, 1.2.3. Updates package.json files, manifest.json, versions.json
 ```
 
 Always typecheck, lint, format, test and build before reporting done.
@@ -23,17 +33,16 @@ Always typecheck, lint, format, test and build before reporting done.
 ## Code conventions
 
 - Code is organized by domain.
+- Within a domain, files are vertical slices: one job each, with its own UI, modals and logic. `src/<domain>/shared/` holds what several slices of that domain need, `src/obsidian/` holds Obsidian adapters and workarounds, `src/shared/` holds general helpers with no Google or Obsidian knowledge.
 - Always order modules in top-down order. Exports and most abstract concepts go first.
-- Each feature exposes one `register<Feature>(plugin)` entry point and owns its slice of settings and setting definitions.
-- `src/main.ts` only wires features together. `src/settings.ts` and `src/settings-tab.ts` compose the per-domain settings.
+- `src/main.ts` only wires features together.
 
 - No Node or Electron APIs; they break mobile.
 - Keep startup light: defer heavy work, debounce reactions to vault events.
 - Prefer small, browser-compatible dependencies.
 - Register every event, DOM listener and interval with `this.register*` so unload is clean.
-- Settings: `declare settings: OogleSettings` on the plugin, parse stored data through `parseSettings` in `src/settings.ts`.
 
-- Tests live in `test/`, mirroring the `src/` structure.
+- Tests live in each package's `test/`, mirroring its `src/` structure.
 - Keep pure logic free of `obsidian` imports so it can be unit tested. Extend `test/obsidian-mock.ts` only when a test needs it.
 
 ## Obsidian rules
@@ -58,12 +67,12 @@ This plugin talks to Google by design, so:
 
 - Only call Google APIs for features the user enabled, for accounts they connected.
 - Disclose what is sent and where in `README.md` and in settings.
-- No telemetry. Never send vault contents beyond what a feature explicitly syncs.
+- No telemetry.
 
 ## References
 
 - API docs: https://docs.obsidian.md
 - Developer policies: https://docs.obsidian.md/Developer+policies
 - Plugin guidelines: https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines
-- Manifest validation: https://github.com/obsidianmd/obsidian-releases/blob/master/.github/workflows/validate-plugin-entry.yml
+- Submission requirements: https://docs.obsidian.md/Plugins/Releasing/Submission+requirements+for+plugins
 - Style guide: https://help.obsidian.md/style-guide
