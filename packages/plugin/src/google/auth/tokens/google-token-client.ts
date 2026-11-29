@@ -1,7 +1,5 @@
-import type {
-  JsonHttpResponse,
-  PostUrlEncodedForm,
-} from "../../../shared/types.ts";
+import { postUrlEncodedForm } from "../../../obsidian/url-encoded-form.ts";
+import type { JsonHttpResponse } from "../../../shared/types.ts";
 import { GOOGLE_REVOKE_URL } from "../../google-urls.ts";
 import { GoogleAuthError } from "../google-auth-error.ts";
 
@@ -25,17 +23,9 @@ export interface GoogleTokenClientUrls {
  */
 export class GoogleTokenClient {
   private readonly tokenEndpointUrl: string;
-  private readonly postUrlEncodedForm: PostUrlEncodedForm;
 
-  constructor({
-    tokenEndpointUrl,
-    postUrlEncodedForm,
-  }: {
-    tokenEndpointUrl: string;
-    postUrlEncodedForm: PostUrlEncodedForm;
-  }) {
+  constructor({ tokenEndpointUrl }: { tokenEndpointUrl: string }) {
     this.tokenEndpointUrl = tokenEndpointUrl;
-    this.postUrlEncodedForm = postUrlEncodedForm;
   }
 
   public exchangeAuthorizationCodeForTokens({
@@ -70,7 +60,7 @@ export class GoogleTokenClient {
 
   /** Revoking a refresh token removes the whole grant for that account. */
   public async revokeRefreshToken(token: string): Promise<void> {
-    const response = await this.postUrlEncodedForm(
+    const response = await postUrlEncodedForm(
       GOOGLE_REVOKE_URL,
       new URLSearchParams({ token }),
     );
@@ -86,7 +76,7 @@ export class GoogleTokenClient {
   ): Promise<GoogleTokenResponse> {
     const requestedAt = Date.now();
 
-    const response = await this.postUrlEncodedForm(this.tokenEndpointUrl, body);
+    const response = await postUrlEncodedForm(this.tokenEndpointUrl, body);
 
     if (response.status !== 200) {
       throw googleAuthErrorFromHttpResponse(response);

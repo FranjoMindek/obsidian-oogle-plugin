@@ -2,20 +2,25 @@ import { handleRequest as authWorker } from "@oogle/auth-worker/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GoogleAccountManager } from "../../../src/google/accounts/google-account-manager.ts";
 import type { GoogleAccountSettings } from "../../../src/google/accounts/google-account.ts";
+import { GoogleAuth } from "../../../src/google/auth/google-auth.ts";
 import type { GoogleOAuthConfig } from "../../../src/google/auth/google-oauth-config.ts";
-import { GoogleSignInFlow } from "../../../src/google/auth/sign-in/google-sign-in-flow.ts";
-import { GoogleAuthTokenManager } from "../../../src/google/auth/tokens/google-auth-token-manager.ts";
-import { GoogleTokenClient } from "../../../src/google/auth/tokens/google-token-client.ts";
 import { GoogleRefreshTokenStore } from "../../../src/google/auth/tokens/refresh-token-store.ts";
 import { GOOGLE_FEATURE_SCOPES } from "../../../src/google/google-features.ts";
 import { GOOGLE_REVOKE_URL } from "../../../src/google/google-urls.ts";
 import type { PostUrlEncodedForm } from "../../../src/shared/types.ts";
-import { InMemorySecretStorage } from "../auth/fakes.ts";
+import {
+  answerPostsUsing,
+  InMemorySecretStorage,
+  urlsOpenedInSystemBrowser,
+} from "../auth/fakes.ts";
 import {
   type ConsentChoice,
   STUB_CLIENT_SECRET,
   StubGoogle,
 } from "./stub-google.ts";
+
+vi.mock("../../../src/obsidian/url-encoded-form.ts");
+vi.mock("../../../src/obsidian/system-browser.ts");
 
 /**
  * Runs the whole flow in process: plugin, auth worker and a stub Google.
@@ -23,20 +28,19 @@ import {
  */
 describe("GoogleAccountManager with the auth worker", () => {
   let google: StubGoogle;
-  let opened: string[];
   let notices: string[];
   let accountManager: GoogleAccountManager;
   let secrets: InMemorySecretStorage;
 
   beforeEach(() => {
     google = new StubGoogle();
-    opened = [];
     notices = [];
     secrets = new InMemorySecretStorage();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       expect(input).toBe(GOOGLE_TOKEN_URL);
       return google.token(new URLSearchParams(init?.body as URLSearchParams));
     });
+    answerPostsUsing(inProcessPost);
     accountManager = createAccountManager();
   });
 
@@ -148,20 +152,11 @@ describe("GoogleAccountManager with the auth worker", () => {
     settings: GoogleAccountSettings = { accounts: [] },
     deviceSecrets = secrets,
   ): GoogleAccountManager {
-    const tokenClient = new GoogleTokenClient({
-      tokenEndpointUrl: `${AUTH}/token`,
-      postUrlEncodedForm: inProcessPost,
-    });
     return new GoogleAccountManager({
       settings,
-      signInFlow: new GoogleSignInFlow({
-        config: CONFIG,
-        tokenClient,
-        openUrlInSystemBrowser: (url) => opened.push(url),
-      }),
-      authTokenManager: new GoogleAuthTokenManager({
-        tokenClient,
-        refreshTokenStore: new GoogleRefreshTokenStore(deviceSecrets),
+      googleAuth: new GoogleAuth({
+        oauthConfig: CONFIG,
+        obsidianSecretStorage: deviceSecrets,
       }),
       saveSettings: () => Promise.resolve(),
       showNotice: (message) => notices.push(message),
@@ -193,7 +188,7 @@ describe("GoogleAccountManager with the auth worker", () => {
 
   async function approveInBrowser(choice: ConsentChoice): Promise<void> {
     const googleRedirect = google.consent(
-      new URL(opened.shift() ?? ""),
+      new URL(urlsOpenedInSystemBrowser().at(-1) ?? ""),
       choice,
     );
     const callbackPage = await authWorker(new Request(googleRedirect), {
@@ -204,7 +199,7 @@ describe("GoogleAccountManager with the auth worker", () => {
       .exec(await callbackPage.text())?.[1]
       ?.replaceAll("&amp;", "&");
     const params = Object.fromEntries(new URL(obsidianUrl ?? "").searchParams);
-    await accountManager.completeSignInFromCallback(params);
+    await accountManager.handleSignInCallback(params);
   }
 });
 

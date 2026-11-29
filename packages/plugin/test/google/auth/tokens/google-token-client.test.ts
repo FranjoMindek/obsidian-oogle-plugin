@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GoogleAuthError } from "../../../../src/google/auth/google-auth-error.ts";
 import { GoogleTokenClient } from "../../../../src/google/auth/tokens/google-token-client.ts";
 import { GOOGLE_REVOKE_URL } from "../../../../src/google/google-urls.ts";
-import { fakePostUrlEncodedForm } from "../fakes.ts";
+import { answerPostsWith } from "../fakes.ts";
+
+vi.mock("../../../../src/obsidian/url-encoded-form.ts");
 
 describe("GoogleTokenClient", () => {
   afterEach(() => {
@@ -12,7 +14,7 @@ describe("GoogleTokenClient", () => {
   it("exchanges a code without client credentials", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(1_000);
-    const { post, sent } = fakePostUrlEncodedForm({
+    const { sent } = answerPostsWith({
       status: 200,
       json: {
         access_token: "a1",
@@ -24,7 +26,6 @@ describe("GoogleTokenClient", () => {
     });
     const client = new GoogleTokenClient({
       tokenEndpointUrl: TOKEN_ENDPOINT_URL,
-      postUrlEncodedForm: post,
     });
 
     const tokenResponse = await client.exchangeAuthorizationCodeForTokens({
@@ -54,13 +55,12 @@ describe("GoogleTokenClient", () => {
   });
 
   it("turns OAuth errors into GoogleAuthError", async () => {
-    const { post } = fakePostUrlEncodedForm({
+    answerPostsWith({
       status: 400,
       json: { error: "invalid_grant" },
     });
     const error = await new GoogleTokenClient({
       tokenEndpointUrl: TOKEN_ENDPOINT_URL,
-      postUrlEncodedForm: post,
     })
       .refreshAccessToken("r1")
       .catch((e: unknown) => e);
@@ -71,33 +71,30 @@ describe("GoogleTokenClient", () => {
   });
 
   it("reports non JSON failures by status", async () => {
-    const { post } = fakePostUrlEncodedForm({ status: 502, json: undefined });
+    answerPostsWith({ status: 502, json: undefined });
     await expect(
       new GoogleTokenClient({
         tokenEndpointUrl: TOKEN_ENDPOINT_URL,
-        postUrlEncodedForm: post,
       }).refreshAccessToken("r1"),
     ).rejects.toThrow("http_502");
   });
 
   it("rejects a response without an access token", async () => {
-    const { post } = fakePostUrlEncodedForm({
+    answerPostsWith({
       status: 200,
       json: { expires_in: 1 },
     });
     await expect(
       new GoogleTokenClient({
         tokenEndpointUrl: TOKEN_ENDPOINT_URL,
-        postUrlEncodedForm: post,
       }).refreshAccessToken("r1"),
     ).rejects.toThrow("invalid_response");
   });
 
   it("revokes at Google and ignores already invalid tokens", async () => {
-    const { post, sent } = fakePostUrlEncodedForm({ status: 400, json: {} });
+    const { sent } = answerPostsWith({ status: 400, json: {} });
     await new GoogleTokenClient({
       tokenEndpointUrl: TOKEN_ENDPOINT_URL,
-      postUrlEncodedForm: post,
     }).revokeRefreshToken("r1");
     expect(sent).toEqual([{ url: GOOGLE_REVOKE_URL, body: { token: "r1" } }]);
   });

@@ -44,6 +44,8 @@ export default defineConfig(({ mode }): ViteUserConfig => {
     ],
     test: {
       include: ["test/**/*.test.ts"],
+      // Each test sets its own mock implementations.
+      mockReset: true,
       alias: {
         obsidian: fileURLToPath(
           new URL("test/obsidian-mock.ts", import.meta.url),

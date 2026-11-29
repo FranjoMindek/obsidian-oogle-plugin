@@ -1,3 +1,4 @@
+import { openUrlInSystemBrowser } from "../../../obsidian/browser.ts";
 import { randomBase64UrlString } from "../../../shared/base64url.ts";
 import {
   type GoogleFeature,
@@ -46,36 +47,31 @@ export interface PendingSignIn {
 /**
  * Authorization code flow with PKCE.
  *
- * `openGoogleConsentScreen` opens Google's consent screen,
+ * `openConsentScreen` opens Google's consent screen,
  *  the OAuth redirect page sends the browser back to Obsidian,
- * and `completeSignInFromCallback` turns that callback into tokens.
+ * and `exchangeCallbackForTokens` turns that callback into tokens.
  */
 export class GoogleSignInFlow {
   private readonly pendingSignInsByState = new Map<string, PendingSignIn>();
-  private readonly config: GoogleOAuthConfig;
+  private readonly oauthConfig: GoogleOAuthConfig;
   private readonly tokenClient: GoogleTokenClient;
-  private readonly openUrlInSystemBrowser: (url: string) => void;
 
   constructor({
-    config,
+    oauthConfig,
     tokenClient,
-    openUrlInSystemBrowser,
   }: {
-    config: GoogleOAuthConfig;
+    oauthConfig: GoogleOAuthConfig;
     tokenClient: GoogleTokenClient;
-    /** Google blocks sign in from embedded web views. */
-    openUrlInSystemBrowser: (url: string) => void;
   }) {
-    this.config = config;
+    this.oauthConfig = oauthConfig;
     this.tokenClient = tokenClient;
-    this.openUrlInSystemBrowser = openUrlInSystemBrowser;
   }
 
-  public async openGoogleConsentScreen({
+  public async openConsentScreen({
     requestedFeatures,
     loginHintEmail,
   }: SignInStartRequest): Promise<void> {
-    assertGoogleOAuthConfigured(this.config);
+    assertGoogleOAuthConfigured(this.oauthConfig);
 
     this.dropExpiredPendingSignIns();
 
@@ -89,10 +85,10 @@ export class GoogleSignInFlow {
       startedAtEpochMs: Date.now(),
     });
 
-    this.openUrlInSystemBrowser(
+    openUrlInSystemBrowser(
       buildGoogleConsentScreenUrl({
-        googleClientId: this.config.googleClientId,
-        oauthRedirectUrl: oauthRedirectUrl(this.config),
+        googleClientId: this.oauthConfig.googleClientId,
+        oauthRedirectUrl: oauthRedirectUrl(this.oauthConfig),
         requestedScopes: scopesToRequestForFeatures(requestedFeatures),
         state,
         codeChallenge,
@@ -101,7 +97,7 @@ export class GoogleSignInFlow {
     );
   }
 
-  public async completeSignInFromCallback(
+  public async exchangeCallbackForTokens(
     callback: SignInCallbackParams,
   ): Promise<CompletedSignIn> {
     const { codeVerifier, requestedFeatures } = this.consumePendingSignIn(
@@ -113,13 +109,13 @@ export class GoogleSignInFlow {
     const tokens = await this.tokenClient.exchangeAuthorizationCodeForTokens({
       code: callback.code,
       codeVerifier: codeVerifier,
-      oauthRedirectUrl: oauthRedirectUrl(this.config),
+      oauthRedirectUrl: oauthRedirectUrl(this.oauthConfig),
     });
 
     assertHasIdToken(tokens);
     const { email, sub: accountId } = decodeIdTokenClaims({
       idToken: tokens.idToken,
-      expectedGoogleClientId: this.config.googleClientId,
+      expectedGoogleClientId: this.oauthConfig.googleClientId,
     });
 
     const grantedFeatures = featuresFullyGrantedByScopes(tokens.grantedScopes);

@@ -12,3 +12,8 @@ export function clickSettingPageBackButton(fromEl: HTMLElement): void {
     }
   }
 }
+
+/** Google blocks sign in from embedded web views, so this opens the system browser. */
+export function openUrlInSystemBrowser(url: string): void {
+  window.open(url);
+}

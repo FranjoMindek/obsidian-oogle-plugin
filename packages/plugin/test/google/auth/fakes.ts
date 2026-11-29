@@ -1,3 +1,6 @@
+import { vi } from "vitest";
+import { openUrlInSystemBrowser } from "../../../src/obsidian/browser.ts";
+import { postUrlEncodedForm } from "../../../src/obsidian/url-encoded-form.ts";
 import { encodeBase64Url } from "../../../src/shared/base64url.ts";
 import type {
   JsonHttpResponse,
@@ -17,19 +20,34 @@ export interface RecordedPost {
   body: Record<string, string>;
 }
 
-/** Answers posts with queued responses and records what was sent. */
-export function fakePostUrlEncodedForm(...responses: JsonHttpResponse[]): {
-  post: PostUrlEncodedForm;
+/**
+ * Answers `postUrlEncodedForm` with queued responses and records what was
+ * sent. The test file must `vi.mock` `src/obsidian/url-encoded-form.ts`.
+ */
+export function answerPostsWith(...responses: JsonHttpResponse[]): {
   sent: RecordedPost[];
 } {
   const sent: RecordedPost[] = [];
-  const post: PostUrlEncodedForm = (url, body) => {
+  answerPostsUsing((url, body) => {
     sent.push({ url, body: Object.fromEntries(body) });
     const response = responses.shift();
     if (!response) throw new Error(`Unexpected post to ${url}`);
     return Promise.resolve(response);
-  };
-  return { post, sent };
+  });
+  return { sent };
+}
+
+/** The test file must `vi.mock` `src/obsidian/url-encoded-form.ts`. */
+export function answerPostsUsing(post: PostUrlEncodedForm): void {
+  vi.mocked(postUrlEncodedForm).mockImplementation(post);
+}
+
+/**
+ * URLs passed to `openUrlInSystemBrowser`, oldest first. The test file must
+ * `vi.mock` `src/obsidian/system-browser.ts`.
+ */
+export function urlsOpenedInSystemBrowser(): string[] {
+  return vi.mocked(openUrlInSystemBrowser).mock.calls.map(([url]) => url);
 }
 
 export class InMemorySecretStorage {

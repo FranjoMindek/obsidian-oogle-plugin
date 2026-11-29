@@ -6,7 +6,9 @@ import {
 import { GoogleTokenClient } from "../../../../src/google/auth/tokens/google-token-client.ts";
 import { GoogleRefreshTokenStore } from "../../../../src/google/auth/tokens/refresh-token-store.ts";
 import type { JsonHttpResponse } from "../../../../src/shared/types.ts";
-import { fakePostUrlEncodedForm, InMemorySecretStorage } from "../fakes.ts";
+import { answerPostsWith, InMemorySecretStorage } from "../fakes.ts";
+
+vi.mock("../../../../src/obsidian/url-encoded-form.ts");
 
 describe("GoogleAuthTokenManager", () => {
   beforeEach(() => {
@@ -119,13 +121,12 @@ describe("GoogleAuthTokenManager", () => {
 });
 
 function setup(...responses: JsonHttpResponse[]) {
-  const { post, sent } = fakePostUrlEncodedForm(...responses);
+  const { sent } = answerPostsWith(...responses);
   const secrets = new InMemorySecretStorage();
   const onRefreshTokenRevoked = vi.fn();
   const tokenManager = new GoogleAuthTokenManager({
     tokenClient: new GoogleTokenClient({
       tokenEndpointUrl: "https://auth.example/token",
-      postUrlEncodedForm: post,
     }),
     refreshTokenStore: new GoogleRefreshTokenStore(secrets),
   });

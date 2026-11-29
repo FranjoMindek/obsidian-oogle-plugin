@@ -1,6 +1,6 @@
 import type { App, SettingDefinition, SettingDefinitionGroup } from "obsidian";
 import { ConfirmationModal } from "obsidian";
-import { clickSettingPageBackButton } from "../../../../obsidian/navigation.ts";
+import { clickSettingPageBackButton } from "../../../../obsidian/browser.ts";
 import type { GoogleAccountManager } from "../../google-account-manager.ts";
 import type { GoogleAccount } from "../../google-account.ts";
 

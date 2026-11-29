@@ -4,7 +4,14 @@ import { GoogleSignInFlow } from "../../../../src/google/auth/sign-in/google-sig
 import { s256CodeChallengeForVerifier } from "../../../../src/google/auth/sign-in/pkce.ts";
 import { GoogleTokenClient } from "../../../../src/google/auth/tokens/google-token-client.ts";
 import { GOOGLE_FEATURE_SCOPES } from "../../../../src/google/google-features.ts";
-import { fakePostUrlEncodedForm, unsignedIdTokenWithClaims } from "../fakes.ts";
+import {
+  answerPostsWith,
+  unsignedIdTokenWithClaims,
+  urlsOpenedInSystemBrowser,
+} from "../fakes.ts";
+
+vi.mock("../../../../src/obsidian/url-encoded-form.ts");
+vi.mock("../../../../src/obsidian/system-browser.ts");
 
 describe("GoogleSignInFlow", () => {
   afterEach(() => {
@@ -12,7 +19,7 @@ describe("GoogleSignInFlow", () => {
   });
 
   it("opens Google and completes with the matching verifier", async () => {
-    const { post, sent } = fakePostUrlEncodedForm({
+    const { sent } = answerPostsWith({
       status: 200,
       json: {
         access_token: "a1",
@@ -28,22 +35,14 @@ describe("GoogleSignInFlow", () => {
         }),
       },
     });
-    const opened: string[] = [];
-    const signIn = new GoogleSignInFlow({
-      config: CONFIG,
-      tokenClient: new GoogleTokenClient({
-        tokenEndpointUrl: TOKEN_ENDPOINT_URL,
-        postUrlEncodedForm: post,
-      }),
-      openUrlInSystemBrowser: (url) => opened.push(url),
-    });
+    const { signIn } = setup();
 
-    await signIn.openGoogleConsentScreen({
+    await signIn.openConsentScreen({
       requestedFeatures: ["tasks", "calendar"],
     });
-    const authorizeUrl = new URL(opened[0] ?? "");
+    const authorizeUrl = new URL(urlsOpenedInSystemBrowser()[0] ?? "");
     const state = authorizeUrl.searchParams.get("state") ?? "";
-    const result = await signIn.completeSignInFromCallback({
+    const result = await signIn.exchangeCallbackForTokens({
       code: "c1",
       state,
     });
@@ -61,59 +60,56 @@ describe("GoogleSignInFlow", () => {
   });
 
   it("accepts a state only once", async () => {
-    const { signIn, opened } = setup();
-    await signIn.openGoogleConsentScreen({ requestedFeatures: [] });
-    const state = new URL(opened[0] ?? "").searchParams.get("state") ?? "";
+    const { signIn } = setup();
+    await signIn.openConsentScreen({ requestedFeatures: [] });
+    const state =
+      new URL(urlsOpenedInSystemBrowser()[0] ?? "").searchParams.get("state") ??
+      "";
 
     await expect(
-      signIn.completeSignInFromCallback({ error: "access_denied", state }),
+      signIn.exchangeCallbackForTokens({ error: "access_denied", state }),
     ).rejects.toThrow("access_denied");
     await expect(
-      signIn.completeSignInFromCallback({ code: "c1", state }),
+      signIn.exchangeCallbackForTokens({ code: "c1", state }),
     ).rejects.toThrow("unknown_state");
   });
 
   it("rejects an expired sign in", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(0);
-    const { signIn, opened } = setup();
-    await signIn.openGoogleConsentScreen({ requestedFeatures: [] });
-    const state = new URL(opened[0] ?? "").searchParams.get("state") ?? "";
+    const { signIn } = setup();
+    await signIn.openConsentScreen({ requestedFeatures: [] });
+    const state =
+      new URL(urlsOpenedInSystemBrowser()[0] ?? "").searchParams.get("state") ??
+      "";
 
     vi.setSystemTime(11 * 60_000);
     await expect(
-      signIn.completeSignInFromCallback({ code: "c1", state }),
+      signIn.exchangeCallbackForTokens({ code: "c1", state }),
     ).rejects.toThrow("unknown_state");
   });
 
   it("refuses to start without a client id", async () => {
-    const { post } = fakePostUrlEncodedForm();
     const signIn = new GoogleSignInFlow({
-      config: { ...CONFIG, googleClientId: "" },
+      oauthConfig: { ...CONFIG, googleClientId: "" },
       tokenClient: new GoogleTokenClient({
         tokenEndpointUrl: TOKEN_ENDPOINT_URL,
-        postUrlEncodedForm: post,
       }),
-      openUrlInSystemBrowser: () => undefined,
     });
     await expect(
-      signIn.openGoogleConsentScreen({ requestedFeatures: [] }),
+      signIn.openConsentScreen({ requestedFeatures: [] }),
     ).rejects.toThrow("not_configured");
   });
 });
 
 function setup() {
-  const { post } = fakePostUrlEncodedForm();
-  const opened: string[] = [];
   const signIn = new GoogleSignInFlow({
-    config: CONFIG,
+    oauthConfig: CONFIG,
     tokenClient: new GoogleTokenClient({
       tokenEndpointUrl: TOKEN_ENDPOINT_URL,
-      postUrlEncodedForm: post,
     }),
-    openUrlInSystemBrowser: (url) => opened.push(url),
   });
-  return { signIn, opened };
+  return { signIn };
 }
 
 const CONFIG: GoogleOAuthConfig = {

@@ -1,9 +1,8 @@
+import type { GoogleAuth } from "../auth/google-auth.ts";
 import type {
-  GoogleSignInFlow,
   SignInCallbackParams,
   SignInStartRequest,
 } from "../auth/sign-in/google-sign-in-flow.ts";
-import type { GoogleAuthTokenManager } from "../auth/tokens/google-auth-token-manager.ts";
 import {
   type GoogleFeature,
   featuresFullyGrantedByScopes,
@@ -12,13 +11,12 @@ import type { GoogleAccount, GoogleAccountSettings } from "./google-account.ts";
 import { signInErrorNotice, signInSuccessNotice } from "./sign-in-notices.ts";
 
 /**
- * Connected Google accounts and their tokens. Features ask it for access
- * tokens, the settings tab drives connecting and disconnecting.
+ * Connected Google accounts. Features ask it for access tokens, the settings
+ * tab drives connecting and disconnecting. OAuth is left to `GoogleAuth`.
  */
 export class GoogleAccountManager {
   private readonly settings: GoogleAccountSettings;
-  private readonly signInFlow: GoogleSignInFlow;
-  private readonly authTokenManager: GoogleAuthTokenManager;
+  private readonly googleAuth: GoogleAuth;
 
   private readonly accountsChangedListeners = new Set<() => void>();
 
@@ -27,23 +25,20 @@ export class GoogleAccountManager {
 
   constructor({
     settings,
-    signInFlow,
-    authTokenManager,
+    googleAuth,
     saveSettings,
     showNotice,
   }: {
     settings: GoogleAccountSettings;
-    signInFlow: GoogleSignInFlow;
-    authTokenManager: GoogleAuthTokenManager;
+    googleAuth: GoogleAuth;
     saveSettings: () => Promise<void>;
     showNotice: (message: string) => void;
   }) {
     this.settings = settings;
-    this.signInFlow = signInFlow;
-    this.authTokenManager = authTokenManager;
+    this.googleAuth = googleAuth;
     this.saveSettings = saveSettings;
     this.showNotice = showNotice;
-    this.authTokenManager.onRefreshTokenRevoked((accountId) =>
+    this.googleAuth.onRefreshTokenRevoked((accountId) =>
       this.notifyRefreshTokenRevoked(accountId),
     );
   }
@@ -53,21 +48,21 @@ export class GoogleAccountManager {
   }
 
   public getValidAccessToken(accountId: string): Promise<string> {
-    return this.authTokenManager.getValidAccessToken(accountId);
+    return this.googleAuth.getValidAccessToken(accountId);
   }
 
   public isSignedInOnThisDevice(accountId: string): boolean {
-    return this.authTokenManager.hasRefreshTokenOnThisDevice(accountId);
+    return this.googleAuth.isSignedInOnThisDevice(accountId);
   }
 
   public connectNewAccount(
     requestedFeatures: readonly GoogleFeature[],
   ): Promise<void> {
-    return this.openGoogleSignIn({ requestedFeatures });
+    return this.startSignInAndNotifyOnFailure({ requestedFeatures });
   }
 
   public signInAgain(account: GoogleAccount): Promise<void> {
-    return this.openGoogleSignIn({
+    return this.startSignInAndNotifyOnFailure({
       requestedFeatures: featuresFullyGrantedByScopes(account.grantedScopes),
       loginHintEmail: account.email,
     });
@@ -78,28 +73,24 @@ export class GoogleAccountManager {
     account: GoogleAccount,
     feature: GoogleFeature,
   ): Promise<void> {
-    return this.openGoogleSignIn({
+    return this.startSignInAndNotifyOnFailure({
       requestedFeatures: [feature],
       loginHintEmail: account.email,
     });
   }
 
-  public async completeSignInFromCallback(
+  public async handleSignInCallback(
     callback: SignInCallbackParams,
   ): Promise<void> {
     try {
-      const result = await this.signInFlow.completeSignInFromCallback(callback);
+      const result = await this.googleAuth.finishSignIn(callback);
       const previous = this.connectedAccounts.find(
         ({ id }) => id === result.accountId,
-      );
-      this.authTokenManager.storeTokensFromSignIn(
-        result.accountId,
-        result.tokens,
       );
       await this.saveAccount({
         id: result.accountId,
         email: result.email,
-        grantedScopes: result.tokens.grantedScopes,
+        grantedScopes: result.grantedScopes,
       });
       this.showNotice(
         signInSuccessNotice({
@@ -115,7 +106,7 @@ export class GoogleAccountManager {
   }
 
   public async disconnectAccount(accountId: string): Promise<void> {
-    await this.revokeAccessAndNotifyOnFailure(accountId);
+    await this.signOutAndNotifyOnFailure(accountId);
     await this.removeAccount(accountId);
   }
 
@@ -144,13 +135,9 @@ export class GoogleAccountManager {
     this.notifyAccountsChangedListeners();
   }
 
-  private async revokeAccessAndNotifyOnFailure(
-    accountId: string,
-  ): Promise<void> {
+  private async signOutAndNotifyOnFailure(accountId: string): Promise<void> {
     try {
-      await this.authTokenManager.revokeAtGoogleAndDeleteTokensOnThisDevice(
-        accountId,
-      );
+      await this.googleAuth.signOut(accountId);
     } catch {
       // Tokens are already gone locally. Access can be removed in the Google account.
       this.showNotice(
@@ -159,9 +146,11 @@ export class GoogleAccountManager {
     }
   }
 
-  private async openGoogleSignIn(request: SignInStartRequest): Promise<void> {
+  private async startSignInAndNotifyOnFailure(
+    request: SignInStartRequest,
+  ): Promise<void> {
     try {
-      await this.signInFlow.openGoogleConsentScreen(request);
+      await this.googleAuth.startSignIn(request);
     } catch (error) {
       console.error("Oogle: couldn't start Google sign in", error);
       this.showNotice(signInErrorNotice(error));
