@@ -11,7 +11,7 @@ import {
 } from "../fakes.ts";
 
 vi.mock("../../../../src/obsidian/url-encoded-form.ts");
-vi.mock("../../../../src/obsidian/system-browser.ts");
+vi.mock("../../../../src/obsidian/browser.ts");
 
 describe("GoogleSignInFlow", () => {
   afterEach(() => {

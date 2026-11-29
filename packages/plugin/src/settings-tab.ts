@@ -4,6 +4,7 @@ import {
   type SettingDefinitionItem,
 } from "obsidian";
 import { googleAccountsSettings } from "./google/accounts/settings/index.ts";
+import { googleTasksSettings } from "./google/tasks/settings/index.ts";
 import type OoglePlugin from "./main.ts";
 
 export class OogleSettingTab extends PluginSettingTab {
@@ -22,6 +23,7 @@ export class OogleSettingTab extends PluginSettingTab {
       ...googleAccountsSettings(this.app, {
         googleAccountManager: this.plugin.googleAccountManager,
       }),
+      googleTasksSettings({ googleTasksSync: this.plugin.googleTasksSync }),
     ];
   }
 }

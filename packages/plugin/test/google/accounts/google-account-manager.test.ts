@@ -20,7 +20,7 @@ import {
 } from "./stub-google.ts";
 
 vi.mock("../../../src/obsidian/url-encoded-form.ts");
-vi.mock("../../../src/obsidian/system-browser.ts");
+vi.mock("../../../src/obsidian/browser.ts");
 
 /**
  * Runs the whole flow in process: plugin, auth worker and a stub Google.

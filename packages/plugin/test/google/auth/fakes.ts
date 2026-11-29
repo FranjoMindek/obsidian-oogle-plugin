@@ -44,7 +44,7 @@ export function answerPostsUsing(post: PostUrlEncodedForm): void {
 
 /**
  * URLs passed to `openUrlInSystemBrowser`, oldest first. The test file must
- * `vi.mock` `src/obsidian/system-browser.ts`.
+ * `vi.mock` `src/obsidian/browser.ts`.
  */
 export function urlsOpenedInSystemBrowser(): string[] {
   return vi.mocked(openUrlInSystemBrowser).mock.calls.map(([url]) => url);
