@@ -1,4 +1,7 @@
-import { encodeBase64Url } from "../../../shared/base64url.ts";
+import {
+  encodeBase64Url,
+  randomBase64UrlString,
+} from "../../../shared/base64url.ts";
 
 export interface PkcePair {
   codeVerifier: string;
@@ -22,8 +25,4 @@ export async function s256CodeChallengeForVerifier(
     new TextEncoder().encode(verifier),
   );
   return encodeBase64Url(new Uint8Array(digest));
-}
-
-export function randomBase64UrlString(byteLength: number): string {
-  return encodeBase64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
 }

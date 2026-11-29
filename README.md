@@ -37,4 +37,4 @@ pnpm bump 1.2.3
 git commit -am "Release 1.2.3" && git tag 1.2.3 && git push --follow-tags
 ```
 
-The release workflow builds and drafts a GitHub release. It reads `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_WORKER_URL` from the repository's Actions variables.
+The release workflow builds and drafts a GitHub release. It reads `VITE_GOOGLE_CLIENT_ID` and `VITE_OAUTH_CLIENT_URL` from the repository's Actions variables.

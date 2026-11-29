@@ -1,10 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { GoogleTokenClient } from "../../../../src/google/auth/tokens/google-token-client.ts";
-import { fakePostUrlEncodedForm } from "../fakes.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GoogleAuthError } from "../../../../src/google/auth/google-auth-error.ts";
+import { GoogleTokenClient } from "../../../../src/google/auth/tokens/google-token-client.ts";
+import { GOOGLE_REVOKE_URL } from "../../../../src/google/google-urls.ts";
+import { fakePostUrlEncodedForm } from "../fakes.ts";
 
 describe("GoogleTokenClient", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("exchanges a code without client credentials", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(1_000);
     const { post, sent } = fakePostUrlEncodedForm({
       status: 200,
       json: {
@@ -16,15 +23,14 @@ describe("GoogleTokenClient", () => {
       },
     });
     const client = new GoogleTokenClient({
-      urls: TOKEN_CLIENT_URLS,
+      tokenEndpointUrl: TOKEN_ENDPOINT_URL,
       postUrlEncodedForm: post,
-      nowEpochMs: () => 1_000,
     });
 
     const tokenResponse = await client.exchangeAuthorizationCodeForTokens({
       code: "c",
       codeVerifier: "v",
-      authWorkerCallbackUrl: "https://auth.example/callback",
+      oauthRedirectUrl: "https://auth.example/callback",
     });
 
     expect(tokenResponse).toEqual({
@@ -36,7 +42,7 @@ describe("GoogleTokenClient", () => {
     });
     expect(sent).toEqual([
       {
-        url: TOKEN_CLIENT_URLS.authWorkerTokenUrl,
+        url: TOKEN_ENDPOINT_URL,
         body: {
           grant_type: "authorization_code",
           code: "c",
@@ -53,7 +59,7 @@ describe("GoogleTokenClient", () => {
       json: { error: "invalid_grant" },
     });
     const error = await new GoogleTokenClient({
-      urls: TOKEN_CLIENT_URLS,
+      tokenEndpointUrl: TOKEN_ENDPOINT_URL,
       postUrlEncodedForm: post,
     })
       .refreshAccessToken("r1")
@@ -68,7 +74,7 @@ describe("GoogleTokenClient", () => {
     const { post } = fakePostUrlEncodedForm({ status: 502, json: undefined });
     await expect(
       new GoogleTokenClient({
-        urls: TOKEN_CLIENT_URLS,
+        tokenEndpointUrl: TOKEN_ENDPOINT_URL,
         postUrlEncodedForm: post,
       }).refreshAccessToken("r1"),
     ).rejects.toThrow("http_502");
@@ -81,7 +87,7 @@ describe("GoogleTokenClient", () => {
     });
     await expect(
       new GoogleTokenClient({
-        urls: TOKEN_CLIENT_URLS,
+        tokenEndpointUrl: TOKEN_ENDPOINT_URL,
         postUrlEncodedForm: post,
       }).refreshAccessToken("r1"),
     ).rejects.toThrow("invalid_response");
@@ -90,16 +96,11 @@ describe("GoogleTokenClient", () => {
   it("revokes at Google and ignores already invalid tokens", async () => {
     const { post, sent } = fakePostUrlEncodedForm({ status: 400, json: {} });
     await new GoogleTokenClient({
-      urls: TOKEN_CLIENT_URLS,
+      tokenEndpointUrl: TOKEN_ENDPOINT_URL,
       postUrlEncodedForm: post,
     }).revokeRefreshToken("r1");
-    expect(sent).toEqual([
-      { url: TOKEN_CLIENT_URLS.googleRevokeUrl, body: { token: "r1" } },
-    ]);
+    expect(sent).toEqual([{ url: GOOGLE_REVOKE_URL, body: { token: "r1" } }]);
   });
 });
 
-const TOKEN_CLIENT_URLS = {
-  authWorkerTokenUrl: "https://auth.example/token",
-  googleRevokeUrl: "https://oauth2.googleapis.com/revoke",
-};
+const TOKEN_ENDPOINT_URL = "https://auth.example/token";

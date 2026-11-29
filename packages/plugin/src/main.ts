@@ -1,6 +1,6 @@
 import { Plugin } from "obsidian";
 import type { GoogleAccountManager } from "./google/accounts/google-account-manager.ts";
-import { setupGoogleAccounts } from "./google/accounts/register-google-accounts.ts";
+import { setupGoogleAccounts } from "./google/accounts/setup.ts";
 import { OogleSettingTab } from "./settings-tab.ts";
 import { type OogleSettings, parseSettings } from "./settings.ts";
 

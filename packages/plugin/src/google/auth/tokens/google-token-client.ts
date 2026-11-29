@@ -2,6 +2,7 @@ import type {
   JsonHttpResponse,
   PostUrlEncodedForm,
 } from "../../../shared/types.ts";
+import { GOOGLE_REVOKE_URL } from "../../google-urls.ts";
 import { GoogleAuthError } from "../google-auth-error.ts";
 
 export interface GoogleTokenResponse {
@@ -15,48 +16,51 @@ export interface GoogleTokenResponse {
 }
 
 export interface GoogleTokenClientUrls {
-  authWorkerTokenUrl: string;
-  googleRevokeUrl: string;
+  tokenEndpointUrl: string;
 }
 
 /**
- * Talks to the token endpoint, which is Oogle's auth worker. The worker adds
- * the client credentials, so none are sent from here.
+ * Talks to the token endpoint.
+ * The token endpoint adds the client credentials, so none are sent from here.
  */
-export interface GoogleTokenClientDependencies {
-  urls: GoogleTokenClientUrls;
-  postUrlEncodedForm: PostUrlEncodedForm;
-  nowEpochMs?: (() => number) | undefined;
-}
-
 export class GoogleTokenClient {
-  private readonly urls: GoogleTokenClientUrls;
+  private readonly tokenEndpointUrl: string;
   private readonly postUrlEncodedForm: PostUrlEncodedForm;
-  private readonly nowEpochMs: () => number;
 
-  constructor(dependencies: GoogleTokenClientDependencies) {
-    this.urls = dependencies.urls;
-    this.postUrlEncodedForm = dependencies.postUrlEncodedForm;
-    this.nowEpochMs = dependencies.nowEpochMs ?? Date.now;
+  constructor({
+    tokenEndpointUrl,
+    postUrlEncodedForm,
+  }: {
+    tokenEndpointUrl: string;
+    postUrlEncodedForm: PostUrlEncodedForm;
+  }) {
+    this.tokenEndpointUrl = tokenEndpointUrl;
+    this.postUrlEncodedForm = postUrlEncodedForm;
   }
 
-  exchangeAuthorizationCodeForTokens(request: {
+  public exchangeAuthorizationCodeForTokens({
+    code,
+    codeVerifier,
+    oauthRedirectUrl,
+  }: {
     code: string;
     codeVerifier: string;
-    authWorkerCallbackUrl: string;
+    oauthRedirectUrl: string;
   }): Promise<GoogleTokenResponse> {
-    return this.postToAuthWorkerTokenEndpoint(
+    return this.postToTokenEndpoint(
       new URLSearchParams({
         grant_type: "authorization_code",
-        code: request.code,
-        code_verifier: request.codeVerifier,
-        redirect_uri: request.authWorkerCallbackUrl,
+        code,
+        code_verifier: codeVerifier,
+        redirect_uri: oauthRedirectUrl,
       }),
     );
   }
 
-  refreshAccessToken(refreshToken: string): Promise<GoogleTokenResponse> {
-    return this.postToAuthWorkerTokenEndpoint(
+  public refreshAccessToken(
+    refreshToken: string,
+  ): Promise<GoogleTokenResponse> {
+    return this.postToTokenEndpoint(
       new URLSearchParams({
         grant_type: "refresh_token",
         refresh_token: refreshToken,
@@ -65,27 +69,29 @@ export class GoogleTokenClient {
   }
 
   /** Revoking a refresh token removes the whole grant for that account. */
-  async revokeRefreshToken(token: string): Promise<void> {
+  public async revokeRefreshToken(token: string): Promise<void> {
     const response = await this.postUrlEncodedForm(
-      this.urls.googleRevokeUrl,
+      GOOGLE_REVOKE_URL,
       new URLSearchParams({ token }),
     );
+    // TODO: check if we have to be more granular here
     // 400 means the token was already invalid, which is the goal anyway.
     if (response.status >= 500) {
       throw new GoogleAuthError("revoke_failed", `HTTP ${response.status}`);
     }
   }
 
-  private async postToAuthWorkerTokenEndpoint(
+  private async postToTokenEndpoint(
     body: URLSearchParams,
   ): Promise<GoogleTokenResponse> {
-    const requestedAt = this.nowEpochMs();
-    const response = await this.postUrlEncodedForm(
-      this.urls.authWorkerTokenUrl,
-      body,
-    );
-    if (response.status !== 200)
+    const requestedAt = Date.now();
+
+    const response = await this.postUrlEncodedForm(this.tokenEndpointUrl, body);
+
+    if (response.status !== 200) {
       throw googleAuthErrorFromHttpResponse(response);
+    }
+
     return parseGoogleTokenResponse({
       responseJson: response.json,
       requestedAtEpochMs: requestedAt,
@@ -93,20 +99,25 @@ export class GoogleTokenClient {
   }
 }
 
-export function parseGoogleTokenResponse(response: {
+function parseGoogleTokenResponse({
+  responseJson,
+  requestedAtEpochMs,
+}: {
   responseJson: unknown;
   /** When the request was sent, since `expires_in` counts from then. */
   requestedAtEpochMs: number;
 }): GoogleTokenResponse {
-  const body = asRecordOrEmptyObject(response.responseJson);
+  const body = asRecordOrEmptyObject(responseJson);
+
   const accessToken = body["access_token"];
   const expiresIn = body["expires_in"];
   if (typeof accessToken !== "string" || typeof expiresIn !== "number") {
     throw new GoogleAuthError("invalid_response", "Missing access token.");
   }
+
   return {
     accessToken,
-    accessTokenExpiresAtEpochMs: response.requestedAtEpochMs + expiresIn * 1000,
+    accessTokenExpiresAtEpochMs: requestedAtEpochMs + expiresIn * 1000,
     refreshToken: stringOrUndefined(body["refresh_token"]),
     grantedScopes: (stringOrUndefined(body["scope"]) ?? "")
       .split(" ")

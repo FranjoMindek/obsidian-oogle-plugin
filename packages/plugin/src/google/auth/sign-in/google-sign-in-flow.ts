@@ -1,21 +1,22 @@
+import { randomBase64UrlString } from "../../../shared/base64url.ts";
 import {
   type GoogleFeature,
   featuresFullyGrantedByScopes,
   scopesToRequestForFeatures,
 } from "../../google-features.ts";
-import { buildGoogleConsentScreenUrl } from "./google-consent-screen-url.ts";
-import { decodeIdTokenClaimsWithoutVerifyingSignature } from "./google-id-token.ts";
+import { GoogleAuthError } from "../google-auth-error.ts";
 import {
   type GoogleOAuthConfig,
-  authWorkerCallbackUrl,
   isGoogleOAuthConfigured,
+  oauthRedirectUrl,
 } from "../google-oauth-config.ts";
 import {
   type GoogleTokenClient,
   type GoogleTokenResponse,
 } from "../tokens/google-token-client.ts";
-import { createPkcePair, randomBase64UrlString } from "./pkce.ts";
-import { GoogleAuthError } from "../google-auth-error.ts";
+import { buildGoogleConsentScreenUrl } from "./google-consent-screen-url.ts";
+import { decodeIdTokenClaims } from "./google-id-token.ts";
+import { createPkcePair } from "./pkce.ts";
 
 export interface SignInStartRequest {
   requestedFeatures: readonly GoogleFeature[];
@@ -36,95 +37,115 @@ export type SignInCallbackParams = Partial<
   Record<"code" | "state" | "error", string>
 >;
 
-/**
- * Authorization code flow with PKCE. `openGoogleConsentScreen` opens Google's
- * consent screen, the auth worker sends the browser back to Obsidian, and
- * `completeSignInFromCallback` turns that callback into tokens.
- */
-export interface GoogleSignInFlowDependencies {
-  config: GoogleOAuthConfig;
-  tokenClient: GoogleTokenClient;
-  /** Google blocks sign in from embedded web views. */
-  openUrlInSystemBrowser: (url: string) => void;
-  nowEpochMs?: (() => number) | undefined;
+export interface PendingSignIn {
+  codeVerifier: string;
+  requestedFeatures: readonly GoogleFeature[];
+  startedAtEpochMs: number;
 }
 
+/**
+ * Authorization code flow with PKCE.
+ *
+ * `openGoogleConsentScreen` opens Google's consent screen,
+ *  the OAuth redirect page sends the browser back to Obsidian,
+ * and `completeSignInFromCallback` turns that callback into tokens.
+ */
 export class GoogleSignInFlow {
   private readonly pendingSignInsByState = new Map<string, PendingSignIn>();
   private readonly config: GoogleOAuthConfig;
   private readonly tokenClient: GoogleTokenClient;
   private readonly openUrlInSystemBrowser: (url: string) => void;
-  private readonly nowEpochMs: () => number;
 
-  constructor(dependencies: GoogleSignInFlowDependencies) {
-    this.config = dependencies.config;
-    this.tokenClient = dependencies.tokenClient;
-    this.openUrlInSystemBrowser = dependencies.openUrlInSystemBrowser;
-    this.nowEpochMs = dependencies.nowEpochMs ?? Date.now;
+  constructor({
+    config,
+    tokenClient,
+    openUrlInSystemBrowser,
+  }: {
+    config: GoogleOAuthConfig;
+    tokenClient: GoogleTokenClient;
+    /** Google blocks sign in from embedded web views. */
+    openUrlInSystemBrowser: (url: string) => void;
+  }) {
+    this.config = config;
+    this.tokenClient = tokenClient;
+    this.openUrlInSystemBrowser = openUrlInSystemBrowser;
   }
 
-  async openGoogleConsentScreen(request: SignInStartRequest): Promise<void> {
-    if (!isGoogleOAuthConfigured(this.config)) {
-      throw new GoogleAuthError("not_configured");
-    }
+  public async openGoogleConsentScreen({
+    requestedFeatures,
+    loginHintEmail,
+  }: SignInStartRequest): Promise<void> {
+    assertGoogleOAuthConfigured(this.config);
+
     this.dropExpiredPendingSignIns();
-    const pkce = await createPkcePair();
+
+    // `state` is a random value we use to correlate an incoming
+    // authorization callback with the request that initiated.
     const state = randomBase64UrlString(16);
+    const { codeChallenge, codeVerifier } = await createPkcePair();
     this.pendingSignInsByState.set(state, {
-      codeVerifier: pkce.codeVerifier,
-      requestedFeatures: request.requestedFeatures,
-      startedAtEpochMs: this.nowEpochMs(),
+      codeVerifier,
+      requestedFeatures,
+      startedAtEpochMs: Date.now(),
     });
+
     this.openUrlInSystemBrowser(
       buildGoogleConsentScreenUrl({
-        googleAuthorizeUrl: this.config.googleAuthorizeUrl,
         googleClientId: this.config.googleClientId,
-        authWorkerCallbackUrl: authWorkerCallbackUrl(this.config),
-        requestedScopes: scopesToRequestForFeatures(request.requestedFeatures),
+        oauthRedirectUrl: oauthRedirectUrl(this.config),
+        requestedScopes: scopesToRequestForFeatures(requestedFeatures),
         state,
-        codeChallenge: pkce.codeChallenge,
-        loginHintEmail: request.loginHintEmail,
+        codeChallenge,
+        loginHintEmail,
       }),
     );
   }
 
-  async completeSignInFromCallback(
+  public async completeSignInFromCallback(
     callback: SignInCallbackParams,
   ): Promise<CompletedSignIn> {
-    this.dropExpiredPendingSignIns();
-    const pending = callback.state
-      ? this.pendingSignInsByState.get(callback.state)
-      : undefined;
-    if (!callback.state || !pending) {
-      throw new GoogleAuthError("unknown_state", "Sign in expired.");
-    }
-    this.pendingSignInsByState.delete(callback.state);
-    if (callback.error) throw new GoogleAuthError(callback.error);
-    if (!callback.code) throw new GoogleAuthError("missing_code");
-
-    const tokenResponse =
-      await this.tokenClient.exchangeAuthorizationCodeForTokens({
-        code: callback.code,
-        codeVerifier: pending.codeVerifier,
-        authWorkerCallbackUrl: authWorkerCallbackUrl(this.config),
-      });
-    if (!tokenResponse.idToken) throw new GoogleAuthError("missing_id_token");
-    const claims = decodeIdTokenClaimsWithoutVerifyingSignature(
-      tokenResponse.idToken,
+    const { codeVerifier, requestedFeatures } = this.consumePendingSignIn(
+      callback.state,
     );
-    const granted = featuresFullyGrantedByScopes(tokenResponse.grantedScopes);
+    assertNotDeniedAtGoogle(callback);
+    assertHasAuthorizationCode(callback);
+
+    const tokens = await this.tokenClient.exchangeAuthorizationCodeForTokens({
+      code: callback.code,
+      codeVerifier: codeVerifier,
+      oauthRedirectUrl: oauthRedirectUrl(this.config),
+    });
+
+    assertHasIdToken(tokens);
+    const { email, sub: accountId } = decodeIdTokenClaims({
+      idToken: tokens.idToken,
+      expectedGoogleClientId: this.config.googleClientId,
+    });
+
+    const grantedFeatures = featuresFullyGrantedByScopes(tokens.grantedScopes);
+
     return {
-      accountId: claims.sub,
-      email: claims.email,
-      tokens: tokenResponse,
-      deniedFeatures: pending.requestedFeatures.filter(
-        (f) => !granted.includes(f),
+      accountId,
+      email,
+      tokens,
+      deniedFeatures: requestedFeatures.filter(
+        (f) => !grantedFeatures.includes(f),
       ),
     };
   }
 
+  private consumePendingSignIn(state: string | undefined): PendingSignIn {
+    this.dropExpiredPendingSignIns();
+    const pending = state ? this.pendingSignInsByState.get(state) : undefined;
+    if (!state || !pending) {
+      throw new GoogleAuthError("unknown_state", "Sign in expired.");
+    }
+    this.pendingSignInsByState.delete(state);
+    return pending;
+  }
+
   private dropExpiredPendingSignIns(): void {
-    const cutoff = this.nowEpochMs() - PENDING_SIGN_IN_TIMEOUT_MS;
+    const cutoff = Date.now() - PENDING_SIGN_IN_TIMEOUT_MS;
     for (const [state, pending] of this.pendingSignInsByState) {
       if (pending.startedAtEpochMs < cutoff)
         this.pendingSignInsByState.delete(state);
@@ -132,10 +153,27 @@ export class GoogleSignInFlow {
   }
 }
 
-interface PendingSignIn {
-  codeVerifier: string;
-  requestedFeatures: readonly GoogleFeature[];
-  startedAtEpochMs: number;
+function assertGoogleOAuthConfigured(config: GoogleOAuthConfig): void {
+  if (!isGoogleOAuthConfigured(config)) {
+    throw new GoogleAuthError("not_configured");
+  }
 }
 
-const PENDING_SIGN_IN_TIMEOUT_MS = 10 * 60_000;
+/** Google sends `error`, e.g. `access_denied`, when the user cancels. */
+function assertNotDeniedAtGoogle(callback: SignInCallbackParams): void {
+  if (callback.error) throw new GoogleAuthError(callback.error);
+}
+
+function assertHasAuthorizationCode(
+  callback: SignInCallbackParams,
+): asserts callback is SignInCallbackParams & { code: string } {
+  if (!callback.code) throw new GoogleAuthError("missing_code");
+}
+
+function assertHasIdToken(
+  tokenResponse: GoogleTokenResponse,
+): asserts tokenResponse is GoogleTokenResponse & { idToken: string } {
+  if (!tokenResponse.idToken) throw new GoogleAuthError("missing_id_token");
+}
+
+const PENDING_SIGN_IN_TIMEOUT_MS = 10 * 60 * 1_000;

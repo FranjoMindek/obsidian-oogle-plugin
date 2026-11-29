@@ -35,4 +35,4 @@ cp .dev.vars.example .dev.vars
 pnpm dev
 ```
 
-Fill in the Web client's ID and secret in `.dev.vars`, then set `VITE_AUTH_WORKER_URL=http://localhost:8787` in `packages/plugin/.env`.
+Fill in the Web client's ID and secret in `.dev.vars`, then set `VITE_OAUTH_CLIENT_URL=http://localhost:8787` in `packages/plugin/.env`.

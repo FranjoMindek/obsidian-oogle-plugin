@@ -20,12 +20,12 @@ export function callbackPage(url: URL): Response {
 }
 
 export function obsidianCallbackUrl(url: URL): string {
-  const forwarded = new URLSearchParams();
+  const callbackUrl = new URL(OBSIDIAN_CALLBACK_URL);
   for (const name of FORWARDED_PARAMS) {
     const value = url.searchParams.get(name);
-    if (value !== null) forwarded.set(name, value);
+    if (value !== null) callbackUrl.searchParams.set(name, value);
   }
-  return `${OBSIDIAN_CALLBACK_URL}?${forwarded.toString()}`;
+  return callbackUrl.toString();
 }
 
 function renderPage(target: string, failed: boolean): string {

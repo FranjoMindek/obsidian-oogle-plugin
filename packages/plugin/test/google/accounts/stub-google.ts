@@ -56,7 +56,13 @@ export class StubGoogle {
       token_type: "Bearer",
       scope: [...this.scopesOf(email)].join(" "),
       refresh_token: refreshToken,
-      id_token: unsignedIdTokenWithClaims({ sub: `sub-${email}`, email }),
+      id_token: unsignedIdTokenWithClaims({
+        sub: `sub-${email}`,
+        email,
+        iss: "https://accounts.google.com",
+        aud: body.get("client_id"),
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      }),
     });
   }
 

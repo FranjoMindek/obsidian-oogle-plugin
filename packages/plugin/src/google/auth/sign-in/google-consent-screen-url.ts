@@ -1,7 +1,8 @@
+import { GOOGLE_AUTHORIZE_URL } from "../../google-urls";
+
 export interface GoogleConsentScreenUrlOptions {
-  googleAuthorizeUrl: string;
   googleClientId: string;
-  authWorkerCallbackUrl: string;
+  oauthRedirectUrl: string;
   requestedScopes: readonly string[];
   state: string;
   codeChallenge: string;
@@ -12,9 +13,9 @@ export interface GoogleConsentScreenUrlOptions {
 export function buildGoogleConsentScreenUrl(
   options: GoogleConsentScreenUrlOptions,
 ): string {
-  const params = new URLSearchParams({
+  const searchParams = new URLSearchParams({
     client_id: options.googleClientId,
-    redirect_uri: options.authWorkerCallbackUrl,
+    redirect_uri: options.oauthRedirectUrl,
     response_type: "code",
     scope: options.requestedScopes.join(" "),
     state: options.state,
@@ -25,6 +26,12 @@ export function buildGoogleConsentScreenUrl(
     // Consent makes Google return a refresh token on every sign in.
     prompt: options.loginHintEmail ? "consent" : "consent select_account",
   });
-  if (options.loginHintEmail) params.set("login_hint", options.loginHintEmail);
-  return `${options.googleAuthorizeUrl}?${params.toString()}`;
+
+  if (options.loginHintEmail) {
+    searchParams.set("login_hint", options.loginHintEmail);
+  }
+
+  const url = new URL(GOOGLE_AUTHORIZE_URL);
+  url.search = searchParams.toString();
+  return url.toString();
 }

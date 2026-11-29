@@ -9,25 +9,29 @@ export interface ObsidianSecretStorage {
  * It is per device, so each device signs in on its own.
  */
 export class GoogleRefreshTokenStore {
-  private readonly secretStorage: ObsidianSecretStorage;
+  private readonly obsidianSecretStorage: ObsidianSecretStorage;
 
-  constructor(secrets: ObsidianSecretStorage) {
-    this.secretStorage = secrets;
+  constructor(obsidianSecretStorage: ObsidianSecretStorage) {
+    this.obsidianSecretStorage = obsidianSecretStorage;
   }
 
   getRefreshToken(accountId: string): string | null {
     return (
-      this.secretStorage.getSecret(refreshTokenSecretId(accountId)) || null
+      this.obsidianSecretStorage.getSecret(refreshTokenSecretId(accountId)) ||
+      null
     );
   }
 
   saveRefreshToken(accountId: string, refreshToken: string): void {
-    this.secretStorage.setSecret(refreshTokenSecretId(accountId), refreshToken);
+    this.obsidianSecretStorage.setSecret(
+      refreshTokenSecretId(accountId),
+      refreshToken,
+    );
   }
 
   /** Secret storage has no delete, so the secret is blanked. */
   clearRefreshToken(accountId: string): void {
-    this.secretStorage.setSecret(refreshTokenSecretId(accountId), "");
+    this.obsidianSecretStorage.setSecret(refreshTokenSecretId(accountId), "");
   }
 }
 

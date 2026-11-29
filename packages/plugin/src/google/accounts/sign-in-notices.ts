@@ -1,22 +1,30 @@
+import { GoogleAuthError } from "../auth/google-auth-error.ts";
 import {
   GOOGLE_FEATURE_DISPLAY_NAMES,
   type GoogleFeature,
 } from "../google-features.ts";
-import { GoogleAuthError } from "../auth/google-auth-error.ts";
 
-export function signInSuccessNotice(signIn: {
+export function signInSuccessNotice({
+  email,
+  isNewAccount,
+  deniedFeatures,
+}: {
   email: string;
   isNewAccount: boolean;
   /** Requested features the user unticked on Google's consent screen. */
   deniedFeatures: readonly GoogleFeature[];
 }): string {
-  const { email, isNewAccount, deniedFeatures } = signIn;
   const connected = isNewAccount ? `Connected ${email}.` : `Updated ${email}.`;
-  if (deniedFeatures.length === 0) return connected;
-  const names = deniedFeatures
+
+  if (deniedFeatures.length === 0) {
+    return connected;
+  }
+
+  const deniedFeaturesNames = deniedFeatures
     .map((feature) => GOOGLE_FEATURE_DISPLAY_NAMES[feature])
     .join(", ");
-  return `${connected} Access to ${names} wasn't granted.`;
+
+  return `${connected} Access to ${deniedFeaturesNames} wasn't granted.`;
 }
 
 export function signInErrorNotice(error: unknown): string {

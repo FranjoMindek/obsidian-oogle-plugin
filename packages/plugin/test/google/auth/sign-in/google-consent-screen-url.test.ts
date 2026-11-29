@@ -37,9 +37,8 @@ describe("buildGoogleConsentScreenUrl", () => {
 });
 
 const OPTIONS: GoogleConsentScreenUrlOptions = {
-  googleAuthorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   googleClientId: "client-id",
-  authWorkerCallbackUrl: "https://auth.example/callback",
+  oauthRedirectUrl: "https://auth.example/callback",
   requestedScopes: ["openid", "email"],
   state: "state",
   codeChallenge: "challenge",

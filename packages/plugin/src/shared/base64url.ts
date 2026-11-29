@@ -13,3 +13,7 @@ export function decodeBase64Url(encoded: string): Uint8Array {
   const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
+
+export function randomBase64UrlString(byteLength: number): string {
+  return encodeBase64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
+}

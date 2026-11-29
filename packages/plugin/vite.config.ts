@@ -112,7 +112,7 @@ function copyPluginToTestVault(pluginDir: string): Plugin {
 }
 
 const OUT_DIR = "dist";
-const REQUIRED_RELEASE_ENV = ["VITE_GOOGLE_CLIENT_ID", "VITE_AUTH_WORKER_URL"];
+const REQUIRED_RELEASE_ENV = ["VITE_GOOGLE_CLIENT_ID", "VITE_OAUTH_CLIENT_URL"];
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // Obsidian requires these files (+ main.js) to be present.
 // The manifest stays at the repo root, where Obsidian looks for it.

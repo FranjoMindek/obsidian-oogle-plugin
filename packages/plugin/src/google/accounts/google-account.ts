@@ -22,11 +22,19 @@ export function parseGoogleAccountSettings(
 }
 
 function parseStoredAccountOrSkip(value: unknown): GoogleAccount[] {
-  if (typeof value !== "object" || value === null) return [];
+  if (typeof value !== "object" || value === null) {
+    return [];
+  }
+
   const { id, email, grantedScopes } = value as Record<string, unknown>;
-  if (typeof id !== "string" || typeof email !== "string") return [];
+
+  if (typeof id !== "string" || typeof email !== "string") {
+    return [];
+  }
+
   const scopes = Array.isArray(grantedScopes)
     ? grantedScopes.filter((scope) => typeof scope === "string")
     : [];
+
   return [{ id, email, grantedScopes: scopes }];
 }

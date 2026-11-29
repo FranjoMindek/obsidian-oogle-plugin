@@ -4,9 +4,11 @@ import { GoogleAccountManager } from "../../../src/google/accounts/google-accoun
 import type { GoogleAccountSettings } from "../../../src/google/accounts/google-account.ts";
 import type { GoogleOAuthConfig } from "../../../src/google/auth/google-oauth-config.ts";
 import { GoogleSignInFlow } from "../../../src/google/auth/sign-in/google-sign-in-flow.ts";
+import { GoogleAuthTokenManager } from "../../../src/google/auth/tokens/google-auth-token-manager.ts";
 import { GoogleTokenClient } from "../../../src/google/auth/tokens/google-token-client.ts";
 import { GoogleRefreshTokenStore } from "../../../src/google/auth/tokens/refresh-token-store.ts";
 import { GOOGLE_FEATURE_SCOPES } from "../../../src/google/google-features.ts";
+import { GOOGLE_REVOKE_URL } from "../../../src/google/google-urls.ts";
 import type { PostUrlEncodedForm } from "../../../src/shared/types.ts";
 import { InMemorySecretStorage } from "../auth/fakes.ts";
 import {
@@ -147,10 +149,7 @@ describe("GoogleAccountManager with the auth worker", () => {
     deviceSecrets = secrets,
   ): GoogleAccountManager {
     const tokenClient = new GoogleTokenClient({
-      urls: {
-        authWorkerTokenUrl: `${AUTH}/token`,
-        googleRevokeUrl: CONFIG.googleRevokeUrl,
-      },
+      tokenEndpointUrl: `${AUTH}/token`,
       postUrlEncodedForm: inProcessPost,
     });
     return new GoogleAccountManager({
@@ -160,8 +159,10 @@ describe("GoogleAccountManager with the auth worker", () => {
         tokenClient,
         openUrlInSystemBrowser: (url) => opened.push(url),
       }),
-      tokenClient,
-      refreshTokenStore: new GoogleRefreshTokenStore(deviceSecrets),
+      authTokenManager: new GoogleAuthTokenManager({
+        tokenClient,
+        refreshTokenStore: new GoogleRefreshTokenStore(deviceSecrets),
+      }),
       saveSettings: () => Promise.resolve(),
       showNotice: (message) => notices.push(message),
     });
@@ -170,7 +171,7 @@ describe("GoogleAccountManager with the auth worker", () => {
   /** Stands in for `requestUrl`, routing to the in process servers. */
   const inProcessPost: PostUrlEncodedForm = async (url, body) => {
     const response =
-      url === CONFIG.googleRevokeUrl
+      url === GOOGLE_REVOKE_URL
         ? google.revoke(body.get("token") ?? "")
         : await authWorker(
             new Request(url, {
@@ -211,7 +212,5 @@ const AUTH = "http://auth.test";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const CONFIG: GoogleOAuthConfig = {
   googleClientId: "client-id",
-  googleAuthorizeUrl: "https://accountManager.google.com/o/oauth2/v2/auth",
-  googleRevokeUrl: "https://oauth2.googleapis.com/revoke",
-  authWorkerUrl: AUTH,
+  oauthClientUrl: AUTH,
 };
