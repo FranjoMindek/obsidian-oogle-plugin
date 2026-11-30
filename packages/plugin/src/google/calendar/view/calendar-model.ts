@@ -147,8 +147,22 @@ export function createCalendarModel({
   const colorOfSource = (sourceKey: string) =>
     state().colorsBySource[sourceKey] ?? defaultSourceColor(sourceKey);
 
+  /**
+   * Task notes, with the list id filled in for tasks not in Google yet: their
+   * notes only name the list, so it is looked up in the lists from Google.
+   */
+  const resolvedTasks = createMemo((): TaskItem[] =>
+    allTasks().map((task) => {
+      if (task.taskListId) return task;
+      const taskListId = taskListsByAccountEmail()
+        ?.get(task.accountEmail)
+        ?.find(({ title }) => title === task.taskListTitle)?.id;
+      return taskListId ? { ...task, taskListId } : task;
+    }),
+  );
+
   const visibleTasks = createMemo(() =>
-    allTasks().filter(
+    resolvedTasks().filter(
       (task) =>
         !state().hiddenSources.includes(taskListSourceKey(task.taskListId)),
     ),
@@ -272,13 +286,21 @@ export function createCalendarModel({
     return (remembered ?? fromSettings ?? choices[0])?.key ?? "";
   };
 
-  /** Connected accounts, with their calendars and the task lists in notes. */
+  /**
+   * Connected accounts with their calendars and task lists: the lists from
+   * Google once loaded (empty ones too), until then the lists in notes.
+   */
   const accounts = createMemo((): CalendarViewAccount[] =>
     connectedAccounts().map(({ email }) => {
-      const taskListsById = new Map<string, string>();
-      for (const task of allTasks()) {
-        if (task.accountEmail === email) {
-          taskListsById.set(task.taskListId, task.taskListTitle);
+      const fromGoogle = taskListsByAccountEmail()?.get(email);
+      const taskListsById = new Map<string, string>(
+        fromGoogle?.map(({ id, title }) => [id, title]),
+      );
+      if (!fromGoogle) {
+        for (const task of resolvedTasks()) {
+          if (task.accountEmail === email && task.taskListId) {
+            taskListsById.set(task.taskListId, task.taskListTitle);
+          }
         }
       }
       return {
@@ -508,7 +530,9 @@ export function createCalendarModel({
     });
     const tasks = items.flatMap((item) => {
       if (item.kind !== "task") return [];
-      const task = allTasks().find(({ notePath }) => notePath === item.key);
+      const task = resolvedTasks().find(
+        ({ notePath }) => notePath === item.key,
+      );
       return task ? [task] : [];
     });
     return {
@@ -832,7 +856,7 @@ export function createCalendarModel({
     get selectedTask() {
       const current = selection();
       return current?.kind === "task"
-        ? allTasks().find((task) => task.notePath === current.key)
+        ? resolvedTasks().find((task) => task.notePath === current.key)
         : undefined;
     },
     get visibleEvents() {
