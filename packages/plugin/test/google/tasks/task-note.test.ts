@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { GoogleTask } from "../../../src/google/tasks/google-tasks-client.ts";
 import {
+  googleTaskPatch,
   isSyncedWithGoogle,
+  newTaskNoteBasename,
+  newTaskNoteProperties,
   parentsFirst,
   presentProperties,
-  replaceNoteBody,
   taskNoteBasename,
-  taskNoteFolder,
   taskNoteFrontmatter,
+  syncedValuesFromGoogleTask,
+  parseSyncedValuesFromNote,
+  syncedValuesHash,
+  type TaskNoteSyncedValues,
+  wikilinkPath,
 } from "../../../src/google/tasks/task-note.ts";
 
 describe("taskNoteFrontmatter", () => {
@@ -22,6 +28,7 @@ describe("taskNoteFrontmatter", () => {
       ),
     ).toEqual({
       title: "Buy milk",
+      description: "2% only",
       completed: false,
       due: "2026-12-01",
       "google-account": "ada@example.com",
@@ -30,18 +37,34 @@ describe("taskNoteFrontmatter", () => {
       "google-task-id": "t1",
       "google-task-list-id": "l1",
       "google-updated": "2026-11-29T10:00:00.000Z",
+      "google-synced-hash": syncedValuesHash({
+        title: "Buy milk",
+        description: "2% only",
+        completed: false,
+        due: "2026-12-01",
+        taskListTitle: "Groceries",
+        parent: "",
+      }),
       "oogle-push-to-google": true,
     });
   });
 
-  it("marks absent properties so updates can remove them", () => {
+  it("keeps empty editable fields and marks absent ones", () => {
     const frontmatter = taskNoteFrontmatter({
       task: { ...TASK, due: undefined },
       taskList: TASK_LIST,
       accountEmail: "ada@example.com",
     });
-    expect(frontmatter).toHaveProperty("due", undefined);
+    expect(frontmatter).toHaveProperty("due", null);
+    expect(
+      taskNoteFrontmatter({
+        task: { ...TASK, notes: undefined },
+        taskList: TASK_LIST,
+        accountEmail: "ada@example.com",
+      }),
+    ).toHaveProperty("description", "");
     expect(frontmatter).toHaveProperty("completed-at", undefined);
+    expect(frontmatter).toHaveProperty("deleted", undefined);
   });
 
   it("maps a completed subtask with links", () => {
@@ -68,64 +91,146 @@ describe("taskNoteFrontmatter", () => {
   });
 });
 
+describe("synced values", () => {
+  it("hash the same for a pulled task and its untouched note", () => {
+    const pulled = syncedValuesFromGoogleTask({
+      task: TASK,
+      taskListTitle: "Groceries",
+      parentWikilink: "[[t0]]",
+    });
+    const fromNote = parseSyncedValuesFromNote({
+      title: "Buy milk",
+      description: "2% only",
+      completed: false,
+      due: "2026-12-01",
+      "google-task-list": "Groceries",
+      parent: "[[t0]]",
+    });
+    expect(fromNote).toEqual(pulled);
+    expect(syncedValuesHash(fromNote)).toBe(syncedValuesHash(pulled));
+  });
+
+  it("hash differently when any synced value changes", () => {
+    const values: TaskNoteSyncedValues = {
+      title: "Buy milk",
+      description: "",
+      completed: false,
+      taskListTitle: "Groceries",
+      parent: "",
+    };
+    const variants: TaskNoteSyncedValues[] = [
+      values,
+      { ...values, title: "Buy oat milk" },
+      { ...values, description: "2%" },
+      { ...values, completed: true },
+      { ...values, due: "2026-12-01" },
+      { ...values, taskListTitle: "Errands" },
+      { ...values, parent: "[[t0]]" },
+    ];
+    expect(new Set(variants.map(syncedValuesHash)).size).toBe(variants.length);
+  });
+
+  it("read a due datetime as its date and ignore invalid ones", () => {
+    const read = (due: unknown) => parseSyncedValuesFromNote({ due }).due;
+    expect(read("2026-12-01T10:00")).toBe("2026-12-01");
+    expect(read("tomorrow")).toBeUndefined();
+    expect(read(20261201)).toBeUndefined();
+  });
+});
+
+describe("googleTaskPatch", () => {
+  it("sends the whole task and clears what is absent", () => {
+    expect(
+      googleTaskPatch({
+        title: "Buy oat milk",
+        description: "",
+        completed: false,
+        taskListTitle: "Groceries",
+        parent: "",
+      }),
+    ).toEqual({
+      title: "Buy oat milk",
+      notes: "",
+      status: "needsAction",
+      due: null,
+      completed: null,
+    });
+  });
+
+  it("sends a completed task with its due date", () => {
+    expect(
+      googleTaskPatch({
+        title: "Call: Ada",
+        description: "",
+        completed: true,
+        due: "2026-12-01",
+        taskListTitle: "Groceries",
+        parent: "[[t0]]",
+      }),
+    ).toEqual({
+      title: "Call: Ada",
+      notes: "",
+      status: "completed",
+      due: "2026-12-01T00:00:00.000Z",
+    });
+  });
+});
+
+describe("wikilinkPath", () => {
+  it.each([
+    ["[[abc123]]", "abc123"],
+    ["[[abc123|Weekly shop]]", "abc123"],
+    ["[[Folder/abc123#Heading]]", "Folder/abc123"],
+    ["abc123", undefined],
+    ["[[ ]]", undefined],
+  ])("reads %s as %s", (property, path) => {
+    expect(wikilinkPath(property)).toBe(path);
+  });
+});
+
+describe("new task notes", () => {
+  it("are ready for the push to create them", () => {
+    expect(
+      newTaskNoteProperties({
+        title: "Call: Ada",
+        description: "",
+        due: null,
+        accountEmail: "ada@example.com",
+        taskListTitle: "My Tasks",
+      }),
+    ).toEqual({
+      title: "Call: Ada",
+      description: "",
+      completed: false,
+      due: null,
+      "google-account": "ada@example.com",
+      "google-task-list": "My Tasks",
+      "oogle-push-to-google": true,
+    });
+  });
+
+  it("get a readable file name until synced", () => {
+    expect(newTaskNoteBasename('Call [Ada]: "now"?')).toBe("Call Ada now");
+    expect(newTaskNoteBasename(" / ")).toBe("New task");
+  });
+});
+
 describe("isSyncedWithGoogle", () => {
-  it("stops only when oogle-push-to-google is false", () => {
+  it("syncs only when oogle-push-to-google is true", () => {
     expect(isSyncedWithGoogle({ "oogle-push-to-google": true })).toBe(true);
-    expect(isSyncedWithGoogle({})).toBe(true);
+    expect(isSyncedWithGoogle({})).toBe(false);
+    expect(isSyncedWithGoogle({ "oogle-push-to-google": "true" })).toBe(false);
     expect(isSyncedWithGoogle({ "oogle-push-to-google": false })).toBe(false);
   });
 });
 
-describe("replaceNoteBody", () => {
-  it("keeps the frontmatter", () => {
-    expect(replaceNoteBody("---\na: 1\n---\nold", "new")).toBe(
-      "---\na: 1\n---\nnew",
-    );
-  });
-
-  it("handles empty frontmatter and notes without any", () => {
-    expect(replaceNoteBody("---\n---\nold", "new")).toBe("---\n---\nnew");
-    expect(replaceNoteBody("old", "new")).toBe("new");
-  });
-});
-
 describe("taskNoteBasename", () => {
-  it("removes characters Obsidian rejects", () => {
-    expect(taskNoteBasename('Call [Ada] #work: "now"?')).toBe(
-      "Call Ada work now",
-    );
+  it("is the task id", () => {
+    expect(taskNoteBasename("MTIzNDU2-_x")).toBe("MTIzNDU2-_x");
   });
 
-  it("names untitled tasks", () => {
-    expect(taskNoteBasename(" / ")).toBe("Untitled task");
-  });
-});
-
-describe("taskNoteFolder", () => {
-  it.each([
-    ["none", "Google Tasks"],
-    ["list", "Google Tasks/Groceries"],
-    ["account-and-list", "Google Tasks/ada@example.com/Groceries"],
-  ] as const)("builds %s subfolders", (subfolders, folder) => {
-    expect(
-      taskNoteFolder({
-        notesFolder: "Google Tasks",
-        subfolders,
-        accountEmail: "ada@example.com",
-        taskListTitle: "Groceries",
-      }),
-    ).toBe(folder);
-  });
-
-  it("allows the vault root", () => {
-    expect(
-      taskNoteFolder({
-        notesFolder: "",
-        subfolders: "list",
-        accountEmail: "ada@example.com",
-        taskListTitle: "Home/Work",
-      }),
-    ).toBe("Home Work");
+  it("replaces characters a file name can't have", () => {
+    expect(taskNoteBasename("a/b:c")).toBe("a_b_c");
   });
 });
 

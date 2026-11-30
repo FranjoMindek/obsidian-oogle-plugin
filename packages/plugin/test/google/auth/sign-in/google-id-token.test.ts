@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { decodeIdTokenClaims } from "../../../../src/google/auth/sign-in/google-id-token.ts";
+import { parseIdTokenClaims } from "../../../../src/google/auth/sign-in/google-id-token.ts";
 import { unsignedIdTokenWithClaims } from "../fakes.ts";
 
-describe("decodeIdTokenClaims", () => {
+describe("parseIdTokenClaims", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW_SECONDS * 1000);
@@ -38,7 +38,7 @@ describe("decodeIdTokenClaims", () => {
     ["a numeric sub", unsignedIdTokenWithClaims({ ...VALID_CLAIMS, sub: 1 })],
   ])("rejects %s", (_name, idToken) => {
     expect(() =>
-      decodeIdTokenClaims({
+      parseIdTokenClaims({
         idToken: idToken,
         expectedGoogleClientId: CLIENT_ID,
       }),
@@ -61,7 +61,7 @@ describe("decodeIdTokenClaims", () => {
 });
 
 function decode(claims: Record<string, unknown>) {
-  return decodeIdTokenClaims({
+  return parseIdTokenClaims({
     idToken: unsignedIdTokenWithClaims(claims),
     expectedGoogleClientId: CLIENT_ID,
   });

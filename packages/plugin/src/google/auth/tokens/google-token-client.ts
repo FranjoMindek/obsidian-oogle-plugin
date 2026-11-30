@@ -1,6 +1,8 @@
+import * as v from "valibot";
 import { postUrlEncodedForm } from "../../../obsidian/url-encoded-form.ts";
 import type { JsonHttpResponse } from "../../../shared/types.ts";
 import { GOOGLE_REVOKE_URL } from "../../google-urls.ts";
+import { parseWithFallbacks } from "../../../shared/valibot.ts";
 import { GoogleAuthError } from "../google-auth-error.ts";
 
 export interface GoogleTokenResponse {
@@ -79,7 +81,7 @@ export class GoogleTokenClient {
     const response = await postUrlEncodedForm(this.tokenEndpointUrl, body);
 
     if (response.status !== 200) {
-      throw googleAuthErrorFromHttpResponse(response);
+      throw parseGoogleAuthError(response);
     }
 
     return parseGoogleTokenResponse({
@@ -97,42 +99,40 @@ function parseGoogleTokenResponse({
   /** When the request was sent, since `expires_in` counts from then. */
   requestedAtEpochMs: number;
 }): GoogleTokenResponse {
-  const body = asRecordOrEmptyObject(responseJson);
-
-  const accessToken = body["access_token"];
-  const expiresIn = body["expires_in"];
-  if (typeof accessToken !== "string" || typeof expiresIn !== "number") {
+  const result = v.safeParse(TOKEN_RESPONSE_SCHEMA, responseJson);
+  if (!result.success) {
     throw new GoogleAuthError("invalid_response", "Missing access token.");
   }
-
+  const body = result.output;
   return {
-    accessToken,
-    accessTokenExpiresAtEpochMs: requestedAtEpochMs + expiresIn * 1000,
-    refreshToken: stringOrUndefined(body["refresh_token"]),
-    grantedScopes: (stringOrUndefined(body["scope"]) ?? "")
-      .split(" ")
-      .filter(Boolean),
-    idToken: stringOrUndefined(body["id_token"]),
+    accessToken: body.access_token,
+    accessTokenExpiresAtEpochMs: requestedAtEpochMs + body.expires_in * 1000,
+    refreshToken: body.refresh_token,
+    grantedScopes: (body.scope ?? "").split(" ").filter(Boolean),
+    idToken: body.id_token,
   };
 }
 
-function googleAuthErrorFromHttpResponse(
-  response: JsonHttpResponse,
-): GoogleAuthError {
-  const body = asRecordOrEmptyObject(response.json);
-  const code = stringOrUndefined(body["error"]) ?? `http_${response.status}`;
+function parseGoogleAuthError(response: JsonHttpResponse): GoogleAuthError {
+  const body = parseWithFallbacks(OAUTH_ERROR_SCHEMA, response.json);
   return new GoogleAuthError(
-    code,
-    stringOrUndefined(body["error_description"]),
+    body.error ?? `http_${response.status}`,
+    body.error_description,
   );
 }
 
-function asRecordOrEmptyObject(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)
-    : {};
-}
+/** Google's token endpoint answer; other fields are ignored. */
+const TOKEN_RESPONSE_SCHEMA = v.object({
+  access_token: v.string(),
+  expires_in: v.number(),
+  /** Only on sign in, or when Google rotates it. */
+  refresh_token: v.optional(v.string()),
+  scope: v.optional(v.string()),
+  id_token: v.optional(v.string()),
+});
 
-function stringOrUndefined(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
+/** An OAuth error answer; either field may be missing. */
+const OAUTH_ERROR_SCHEMA = v.object({
+  error: v.fallback(v.optional(v.string()), undefined),
+  error_description: v.fallback(v.optional(v.string()), undefined),
+});

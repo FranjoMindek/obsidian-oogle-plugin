@@ -7,9 +7,13 @@ import {
 describe("parseGoogleTasksSettings", () => {
   it("keeps valid stored values", () => {
     const stored = {
+      tasksSyncEnabled: true,
       tasksNotesFolder: "Tasks",
-      tasksNoteSubfolders: "none",
       tasksSyncIntervalMinutes: 15,
+      tasksDefaultAccountEmail: "ada@example.com",
+      tasksDefaultTaskListTitle: "Errands",
+      tasksWhenDeletedInGoogle: "trash-note",
+      tasksWhenNoteDeleted: "delete-task",
     } as const;
     expect(parseGoogleTasksSettings(stored)).toEqual(stored);
   });
@@ -17,9 +21,12 @@ describe("parseGoogleTasksSettings", () => {
   it("falls back to defaults for invalid values", () => {
     expect(
       parseGoogleTasksSettings({
+        tasksSyncEnabled: "yes",
         tasksNotesFolder: 1,
-        tasksNoteSubfolders: "per-color",
         tasksSyncIntervalMinutes: 0,
+        tasksDefaultAccountEmail: null,
+        tasksWhenDeletedInGoogle: "burn-it",
+        tasksWhenNoteDeleted: true,
       }),
     ).toEqual(DEFAULT_GOOGLE_TASKS_SETTINGS);
   });

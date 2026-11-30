@@ -16,7 +16,7 @@ import {
   type GoogleTokenResponse,
 } from "../tokens/google-token-client.ts";
 import { buildGoogleConsentScreenUrl } from "./google-consent-screen-url.ts";
-import { decodeIdTokenClaims } from "./google-id-token.ts";
+import { parseIdTokenClaims } from "./google-id-token.ts";
 import { createPkcePair } from "./pkce.ts";
 
 export interface SignInStartRequest {
@@ -113,7 +113,7 @@ export class GoogleSignInFlow {
     });
 
     assertHasIdToken(tokens);
-    const { email, sub: accountId } = decodeIdTokenClaims({
+    const { email, sub: accountId } = parseIdTokenClaims({
       idToken: tokens.idToken,
       expectedGoogleClientId: this.oauthConfig.googleClientId,
     });

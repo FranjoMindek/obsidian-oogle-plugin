@@ -1,0 +1,251 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  GoogleCalendarClient,
+  parseGoogleCalendarEvent,
+} from "../../../src/google/calendar/google-calendar-client.ts";
+import { requestJsonWithAccessToken } from "../../../src/obsidian/json-request.ts";
+
+vi.mock("../../../src/obsidian/json-request.ts");
+
+describe("GoogleCalendarClient", () => {
+  it("lists calendars, primary first", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 200,
+      json: {
+        items: [
+          {
+            id: "work",
+            summary: "Work",
+            backgroundColor: "#33b679",
+            accessRole: "reader",
+          },
+          {
+            id: "ada@example.com",
+            summary: "Ada",
+            primary: true,
+            accessRole: "owner",
+          },
+          { summary: "no id" },
+        ],
+      },
+    });
+
+    const calendars = await new GoogleCalendarClient({
+      getValidAccessToken: () => Promise.resolve("a1"),
+    }).listCalendars();
+
+    expect(calendars.map(({ id }) => id)).toEqual(["ada@example.com", "work"]);
+    expect(calendars[1]?.backgroundColor).toBe("#33b679");
+    expect(calendars.map(({ canEditEvents }) => canEditEvents)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it("lists expanded events in a range", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 200,
+      json: { items: [] },
+    });
+
+    await new GoogleCalendarClient({
+      getValidAccessToken: () => Promise.resolve("a1"),
+    }).listEvents({
+      calendarId: "ada@example.com",
+      timeMin: new Date("2026-11-30T00:00:00.000Z"),
+      timeMax: new Date("2026-12-07T00:00:00.000Z"),
+    });
+
+    const url = new URL(
+      vi.mocked(requestJsonWithAccessToken).mock.calls[0]?.[0].url ?? "",
+    );
+    expect(url.pathname).toBe(
+      "/calendar/v3/calendars/ada%40example.com/events",
+    );
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      timeMin: "2026-11-30T00:00:00.000Z",
+      timeMax: "2026-12-07T00:00:00.000Z",
+      singleEvents: "true",
+      orderBy: "startTime",
+    });
+  });
+
+  it("patches times, clearing the other kind", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 200,
+      json: {
+        id: "e1",
+        start: { date: "2026-12-03" },
+        end: { date: "2026-12-04" },
+      },
+    });
+
+    await new GoogleCalendarClient({
+      getValidAccessToken: () => Promise.resolve("a1"),
+    }).patchEvent({
+      calendarId: "c1",
+      eventId: "e1",
+      patch: {
+        start: { kind: "all-day", day: "2026-12-03" },
+        end: { kind: "all-day", day: "2026-12-04" },
+      },
+    });
+
+    expect(
+      vi.mocked(requestJsonWithAccessToken).mock.calls[0]?.[0],
+    ).toMatchObject({
+      method: "PATCH",
+      jsonBody: {
+        start: { date: "2026-12-03", dateTime: null },
+        end: { date: "2026-12-04", dateTime: null },
+      },
+    });
+  });
+});
+
+describe("guest changes", () => {
+  it("send updates to guests, with only the fields Google takes", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 200,
+      json: {
+        id: "e1",
+        start: { date: "2026-12-03" },
+        end: { date: "2026-12-04" },
+      },
+    });
+
+    await new GoogleCalendarClient({
+      getValidAccessToken: () => Promise.resolve("a1"),
+    }).patchEvent({
+      calendarId: "c1",
+      eventId: "e1",
+      patch: {
+        attendees: [
+          {
+            email: "bob@example.com",
+            displayName: "Bob",
+            responseStatus: "needsAction",
+            self: false,
+            organizer: false,
+            optional: false,
+          },
+        ],
+      },
+    });
+
+    const request = vi
+      .mocked(requestJsonWithAccessToken)
+      .mock.calls.at(-1)?.[0];
+    expect(new URL(request?.url ?? "").searchParams.get("sendUpdates")).toBe(
+      "all",
+    );
+    expect(request?.jsonBody).toEqual({
+      attendees: [{ email: "bob@example.com", responseStatus: "needsAction" }],
+    });
+  });
+});
+
+describe("deleteEvent", () => {
+  it("tells guests and treats a gone event as deleted", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 410,
+      json: undefined,
+    });
+
+    await expect(
+      new GoogleCalendarClient({
+        getValidAccessToken: () => Promise.resolve("a1"),
+      }).deleteEvent({ calendarId: "c1", eventId: "e1", notifyGuests: true }),
+    ).resolves.toBeUndefined();
+
+    const request = vi
+      .mocked(requestJsonWithAccessToken)
+      .mock.calls.at(-1)?.[0];
+    expect(request?.method).toBe("DELETE");
+    expect(request?.url).toBe(
+      "https://www.googleapis.com/calendar/v3/calendars/c1/events/e1?sendUpdates=all",
+    );
+  });
+
+  it("reports other failures", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 403,
+      json: undefined,
+    });
+    await expect(
+      new GoogleCalendarClient({
+        getValidAccessToken: () => Promise.resolve("a1"),
+      }).deleteEvent({ calendarId: "c1", eventId: "e1", notifyGuests: false }),
+    ).rejects.toThrow("403");
+    expect(
+      vi.mocked(requestJsonWithAccessToken).mock.calls.at(-1)?.[0].url,
+    ).toContain("sendUpdates=none");
+  });
+});
+
+describe("insertEvent", () => {
+  it("posts only the fields of the event's kind", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 200,
+      json: {
+        id: "e1",
+        start: { dateTime: "2026-12-03T09:00:00.000Z" },
+        end: { dateTime: "2026-12-03T10:00:00.000Z" },
+      },
+    });
+
+    await new GoogleCalendarClient({
+      getValidAccessToken: () => Promise.resolve("a1"),
+    }).insertEvent({
+      calendarId: "c1",
+      fields: {
+        summary: "Retro",
+        description: "",
+        location: "",
+        start: { kind: "timed", instant: new Date("2026-12-03T09:00:00.000Z") },
+        end: { kind: "timed", instant: new Date("2026-12-03T10:00:00.000Z") },
+      },
+    });
+
+    expect(
+      vi.mocked(requestJsonWithAccessToken).mock.calls.at(-1)?.[0],
+    ).toMatchObject({
+      url: "https://www.googleapis.com/calendar/v3/calendars/c1/events",
+      method: "POST",
+      jsonBody: {
+        summary: "Retro",
+        start: { dateTime: "2026-12-03T09:00:00.000Z" },
+        end: { dateTime: "2026-12-03T10:00:00.000Z" },
+      },
+    });
+  });
+});
+
+describe("parseGoogleCalendarEvent", () => {
+  it("reads timed and all-day events and skips cancelled ones", () => {
+    expect(
+      parseGoogleCalendarEvent(
+        {
+          id: "e1",
+          summary: "Standup",
+          start: { dateTime: "2026-12-03T09:15:00+01:00" },
+          end: { dateTime: "2026-12-03T09:30:00+01:00" },
+          colorId: "5",
+        },
+        "c1",
+      ),
+    ).toMatchObject({
+      id: "e1",
+      calendarId: "c1",
+      summary: "Standup",
+      start: { kind: "timed", instant: new Date("2026-12-03T08:15:00.000Z") },
+      colorId: "5",
+    });
+    expect(
+      parseGoogleCalendarEvent(
+        { id: "e2", status: "cancelled", start: {}, end: {} },
+        "c1",
+      ),
+    ).toBeUndefined();
+  });
+});

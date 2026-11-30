@@ -3,6 +3,7 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import solid from "@solidjs/vite-plugin";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig, type ViteUserConfig } from "vitest/config";
 import manifest from "../../manifest.json" with { type: "json" };
@@ -37,6 +38,7 @@ export default defineConfig(({ mode }): ViteUserConfig => {
       },
     },
     plugins: [
+      solid(),
       emitObsidianStaticAssets(),
       ...(testVaultPluginDir
         ? [copyPluginToTestVault(testVaultPluginDir)]

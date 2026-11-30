@@ -11,11 +11,19 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
+    "@babel/core": "7.29.16",
     "@oogle/auth-worker": "workspace:*",
+    "@solidjs/babel-plugin": "2.0.3",
+    "@solidjs/vite-plugin": "3.0.1",
     "@types/node": "^26.6.11",
     "obsidian": "^1.14.4",
     "typescript": "~6.0.3",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@solidjs/web": "2.0.4",
+    "solid-js": "2.0.4",
+    "valibot": "1.5.0"
   }
 }

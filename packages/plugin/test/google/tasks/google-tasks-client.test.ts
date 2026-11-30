@@ -3,7 +3,7 @@ import {
   GoogleTasksApiError,
   GoogleTasksClient,
 } from "../../../src/google/tasks/google-tasks-client.ts";
-import { getJsonWithAccessToken } from "../../../src/obsidian/json-request.ts";
+import { requestJsonWithAccessToken } from "../../../src/obsidian/json-request.ts";
 import type { JsonHttpResponse } from "../../../src/shared/types.ts";
 
 vi.mock("../../../src/obsidian/json-request.ts");
@@ -91,6 +91,114 @@ describe("GoogleTasksClient", () => {
     ]);
   });
 
+  it("patches a task and returns what Google stored", async () => {
+    const requests = answerGetsWith({
+      status: 200,
+      json: {
+        id: "t1",
+        title: "Buy oat milk",
+        updated: "2026-11-30T00:00:00.000Z",
+      },
+    });
+    const patch = {
+      title: "Buy oat milk",
+      notes: "",
+      status: "needsAction",
+      due: null,
+      completed: null,
+    } as const;
+
+    const task = await client().patchTask({
+      taskListId: "l1",
+      taskId: "t1",
+      patch,
+    });
+
+    expect(task.updated).toBe("2026-11-30T00:00:00.000Z");
+    expect(requests[0]).toMatchObject({
+      url: "https://tasks.googleapis.com/tasks/v1/lists/l1/tasks/t1",
+      method: "PATCH",
+      jsonBody: patch,
+    });
+  });
+
+  it("resolves the default list to its real id", async () => {
+    const requests = answerGetsWith({
+      status: 200,
+      json: { id: "l1", title: "My Tasks" },
+    });
+
+    expect(await client().getTaskList("@default")).toEqual({
+      id: "l1",
+      title: "My Tasks",
+    });
+    expect(requests[0]?.url).toBe(
+      "https://tasks.googleapis.com/tasks/v1/users/@me/lists/%40default",
+    );
+  });
+
+  it("inserts a subtask", async () => {
+    const requests = answerGetsWith({
+      status: 200,
+      json: {
+        id: "t2",
+        title: "Buy milk",
+        updated: "2026-11-30T00:00:00.000Z",
+      },
+    });
+    const fields = {
+      title: "Buy milk",
+      notes: "",
+      status: "needsAction",
+      due: null,
+    } as const;
+
+    const task = await client().insertTask({
+      taskListId: "l1",
+      parentTaskId: "t1",
+      fields,
+    });
+
+    expect(task.id).toBe("t2");
+    expect(requests[0]).toMatchObject({
+      url: "https://tasks.googleapis.com/tasks/v1/lists/l1/tasks?parent=t1",
+      method: "POST",
+      jsonBody: fields,
+    });
+  });
+
+  it("moves a task to another list at the top level", async () => {
+    const requests = answerGetsWith({
+      status: 200,
+      json: { id: "t1", updated: "2026-11-30T00:00:00.000Z" },
+    });
+
+    await client().moveTask({
+      taskListId: "l1",
+      taskId: "t1",
+      destinationTaskListId: "l2",
+    });
+
+    expect(requests[0]).toMatchObject({
+      url: "https://tasks.googleapis.com/tasks/v1/lists/l1/tasks/t1/move?destinationTasklist=l2",
+      method: "POST",
+    });
+  });
+
+  it("treats deleting a task that is already gone as done", async () => {
+    answerGetsWith({ status: 404, json: { error: { message: "Not Found" } } });
+    await expect(
+      client().deleteTask({ taskListId: "l1", taskId: "t1" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("reports other delete failures", async () => {
+    answerGetsWith({ status: 500, json: undefined });
+    await expect(
+      client().deleteTask({ taskListId: "l1", taskId: "t1" }),
+    ).rejects.toThrow("500");
+  });
+
   it("turns error answers into GoogleTasksApiError", async () => {
     answerGetsWith({
       status: 403,
@@ -113,11 +221,16 @@ function client(): GoogleTasksClient {
   });
 }
 
-function answerGetsWith(
-  ...responses: JsonHttpResponse[]
-): { url: string; accessToken: string }[] {
-  const requests: { url: string; accessToken: string }[] = [];
-  vi.mocked(getJsonWithAccessToken).mockImplementation((request) => {
+interface RecordedRequest {
+  url: string;
+  accessToken: string;
+  method?: string | undefined;
+  jsonBody?: unknown;
+}
+
+function answerGetsWith(...responses: JsonHttpResponse[]): RecordedRequest[] {
+  const requests: RecordedRequest[] = [];
+  vi.mocked(requestJsonWithAccessToken).mockImplementation((request) => {
     requests.push(request);
     const response = responses.shift();
     if (!response) throw new Error(`Unexpected GET ${request.url}`);

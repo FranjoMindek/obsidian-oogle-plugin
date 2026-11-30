@@ -43,7 +43,8 @@ Always typecheck, lint, format, test and build before reporting done.
 - Register every event, DOM listener and interval with `this.register*` so unload is clean.
 
 - Tests live in each package's `test/`, mirroring its `src/` structure.
-- Keep pure logic free of `obsidian` imports so it can be unit tested. Extend `test/obsidian-mock.ts` only when a test needs it.
+- Validate untrusted data (stored settings, local storage, API answers, frontmatter) with Valibot schemas, never hand-written `typeof` checks. Shared helpers live in `src/shared/valibot.ts`; one bad entry shouldn't throw away the rest. Functions that run a schema are named `parse…`, so it's clear they validate rather than just read.
+- Rich views use Solid 2 (`solid-js`, `@solidjs/web`), as `.tsx` components in kebab-case files. Components only render; state lives in a model of signals and memos (see `src/google/calendar/view/calendar-model.ts`), and logic stays in tested `.ts` modules. Follow Solid 2's APIs: effects take a compute and an effect function, `onSettled` instead of `onMount`, `class` objects instead of `classList`, lowercase `tabindex`/`readonly`. `eslint-plugin-solid`'s v2 rules check this. Code that changes the DOM directly (like drag previews) creates its own elements instead of moving Solid's.
 
 ## Obsidian rules
 

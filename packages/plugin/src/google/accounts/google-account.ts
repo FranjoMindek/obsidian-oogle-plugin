@@ -1,3 +1,6 @@
+import * as v from "valibot";
+import { arrayOfValid, parseWithFallbacks } from "../../shared/valibot.ts";
+
 export interface GoogleAccount {
   /** Google's stable account id (`sub`). */
   id: string;
@@ -14,27 +17,19 @@ export const DEFAULT_GOOGLE_ACCOUNT_SETTINGS: GoogleAccountSettings = {
   accounts: [],
 };
 
+/** Stored accounts; invalid ones are skipped. */
+export const GOOGLE_ACCOUNT_SETTINGS_ENTRIES = {
+  accounts: arrayOfValid(
+    v.object({
+      id: v.string(),
+      email: v.string(),
+      grantedScopes: arrayOfValid(v.string()),
+    }),
+  ),
+};
+
 export function parseGoogleAccountSettings(
-  stored: Partial<Record<keyof GoogleAccountSettings, unknown>>,
+  stored: unknown,
 ): GoogleAccountSettings {
-  const accounts = Array.isArray(stored.accounts) ? stored.accounts : [];
-  return { accounts: accounts.flatMap(parseStoredAccountOrSkip) };
-}
-
-function parseStoredAccountOrSkip(value: unknown): GoogleAccount[] {
-  if (typeof value !== "object" || value === null) {
-    return [];
-  }
-
-  const { id, email, grantedScopes } = value as Record<string, unknown>;
-
-  if (typeof id !== "string" || typeof email !== "string") {
-    return [];
-  }
-
-  const scopes = Array.isArray(grantedScopes)
-    ? grantedScopes.filter((scope) => typeof scope === "string")
-    : [];
-
-  return [{ id, email, grantedScopes: scopes }];
+  return parseWithFallbacks(v.object(GOOGLE_ACCOUNT_SETTINGS_ENTRIES), stored);
 }

@@ -1,25 +1,30 @@
-import { type App, Notice } from "obsidian";
+import { type App, Notice, TFile } from "obsidian";
+import * as v from "valibot";
+import { recordOfValid } from "../../shared/valibot.ts";
 import type { GoogleAccountManager } from "../accounts/google-account-manager.ts";
 import type { GoogleAccount } from "../accounts/google-account.ts";
-import { featuresFullyGrantedByScopes } from "../google-features.ts";
-import { GoogleTasksClient } from "./google-tasks-client.ts";
+import {
+  accountsWithTasksOnThisDevice,
+  googleTasksClientForAccount,
+} from "./google-tasks-accounts.ts";
 import type { GoogleTasksSettings } from "./google-tasks-settings.ts";
+import { parseTaskNote } from "./task-note.ts";
 import {
   findTaskNotesByGoogleTaskId,
   type TaskNotesByGoogleTaskId,
-  TaskNoteWriter,
-} from "./task-note-writer.ts";
+} from "./task-note-index.ts";
+import type { NewTaskNote, TaskNoteWriter } from "./task-note-writer.ts";
 
 export type TasksSyncTrigger = "manual" | "automatic";
 
 /**
  * Pulls Google Tasks into task notes, for every connected account with
  * Tasks access on this device. Only tasks changed since the last pull of a
- * list are fetched.
+ * list are fetched. Trashes duplicate notes of the same task first.
  */
 export class GoogleTasksSync {
   private readonly app: App;
-  private readonly settings: GoogleTasksSettings;
+  readonly settings: GoogleTasksSettings;
   private readonly googleAccountManager: GoogleAccountManager;
   private readonly taskNoteWriter: TaskNoteWriter;
 
@@ -31,15 +36,24 @@ export class GoogleTasksSync {
     {
       settings,
       googleAccountManager,
+      taskNoteWriter,
     }: {
       settings: GoogleTasksSettings;
       googleAccountManager: GoogleAccountManager;
+      taskNoteWriter: TaskNoteWriter;
     },
   ) {
     this.app = app;
     this.settings = settings;
     this.googleAccountManager = googleAccountManager;
-    this.taskNoteWriter = new TaskNoteWriter(app, { settings });
+    this.taskNoteWriter = taskNoteWriter;
+  }
+
+  /** Syncs right away when the user turns sync on. */
+  public onSettingsChanged(): void {
+    if (this.settings.tasksSyncEnabled && this.lastSyncStartedAtEpochMs === 0) {
+      void this.syncAllAccounts({ trigger: "manual" });
+    }
   }
 
   /** Called every minute, syncs once the configured interval passed. */
@@ -50,16 +64,60 @@ export class GoogleTasksSync {
     }
   }
 
-  /** Concurrent calls share the running sync. */
+  /** Does nothing while sync is off. Concurrent calls share the running sync. */
   public syncAllAccounts({
     trigger,
   }: {
     trigger: TasksSyncTrigger;
   }): Promise<void> {
+    if (!this.settings.tasksSyncEnabled) {
+      if (trigger === "manual") {
+        new Notice("Turn on Sync Google Tasks in Oogle settings first.");
+      }
+      return Promise.resolve();
+    }
     this.runningSync ??= this.pullAllAccounts({ trigger }).finally(() => {
       this.runningSync = undefined;
     });
     return this.runningSync;
+  }
+
+  /**
+   * Creates a task note; the push creates the Google task. Returns the
+   * note's path.
+   */
+  public async createTask(task: NewTaskNote): Promise<string> {
+    return (await this.taskNoteWriter.createNewTaskNote(task)).path;
+  }
+
+  /**
+   * Deletes a task: in Google Tasks when it is there, then its note goes to
+   * the trash. A task not yet in Google only loses its note.
+   */
+  public async deleteTask(notePath: string): Promise<void> {
+    const note = this.app.vault.getAbstractFileByPath(notePath);
+    if (!(note instanceof TFile)) return;
+    const taskNote = parseTaskNote(
+      this.app.metadataCache.getFileCache(note)?.frontmatter,
+    );
+    if (taskNote.googleTaskId && taskNote.googleTaskListId) {
+      const account = accountsWithTasksOnThisDevice(
+        this.googleAccountManager,
+      ).find(({ email }) => email === taskNote.accountEmail);
+      if (!account) {
+        throw new Error(
+          `${taskNote.accountEmail ?? "The task's account"} has no Tasks access on this device.`,
+        );
+      }
+      await googleTasksClientForAccount({
+        googleAccountManager: this.googleAccountManager,
+        account,
+      }).deleteTask({
+        taskListId: taskNote.googleTaskListId,
+        taskId: taskNote.googleTaskId,
+      });
+    }
+    await this.taskNoteWriter.trashNote(note);
   }
 
   /** Forgets when lists were last pulled, then pulls every task again. */
@@ -74,10 +132,14 @@ export class GoogleTasksSync {
     trigger: TasksSyncTrigger;
   }): Promise<void> {
     this.lastSyncStartedAtEpochMs = Date.now();
-    const taskNotesByGoogleTaskId = findTaskNotesByGoogleTaskId(this.app);
+    const { taskNotesByGoogleTaskId, duplicateNotes } =
+      findTaskNotesByGoogleTaskId(this.app);
+    await this.taskNoteWriter.trashDuplicateNotes(duplicateNotes);
     const failedEmails: string[] = [];
 
-    for (const account of this.accountsToSync()) {
+    for (const account of accountsWithTasksOnThisDevice(
+      this.googleAccountManager,
+    )) {
       try {
         await this.pullAccount({ account, taskNotesByGoogleTaskId });
       } catch (error) {
@@ -98,14 +160,6 @@ export class GoogleTasksSync {
     }
   }
 
-  private accountsToSync(): GoogleAccount[] {
-    return this.googleAccountManager.connectedAccounts.filter(
-      (account) =>
-        featuresFullyGrantedByScopes(account.grantedScopes).includes("tasks") &&
-        this.googleAccountManager.isSignedInOnThisDevice(account.id),
-    );
-  }
-
   private async pullAccount({
     account,
     taskNotesByGoogleTaskId,
@@ -113,11 +167,13 @@ export class GoogleTasksSync {
     account: GoogleAccount;
     taskNotesByGoogleTaskId: TaskNotesByGoogleTaskId;
   }): Promise<void> {
-    const client = new GoogleTasksClient({
-      getValidAccessToken: () =>
-        this.googleAccountManager.getValidAccessToken(account.id),
+    const client = googleTasksClientForAccount({
+      googleAccountManager: this.googleAccountManager,
+      account,
     });
-    const lastPulledAtByTaskList = loadLastPulledAtByTaskList(this.app);
+    const lastPulledAtByTaskList = parseLastPulledAtByTaskList(
+      this.app.loadLocalStorage(LAST_PULLED_AT_STORAGE_KEY),
+    );
 
     for (const taskList of await client.listTaskLists()) {
       const taskListKey = `${account.id}/${taskList.id}`;
@@ -145,14 +201,9 @@ export class GoogleTasksSync {
  */
 type LastPulledAtByTaskList = Record<string, string>;
 
-function loadLastPulledAtByTaskList(app: App): LastPulledAtByTaskList {
-  const stored: unknown = app.loadLocalStorage(LAST_PULLED_AT_STORAGE_KEY);
-  if (typeof stored !== "object" || stored === null) return {};
-  return Object.fromEntries(
-    Object.entries(stored).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
-  );
+/** What local storage held; anything invalid is dropped. */
+function parseLastPulledAtByTaskList(stored: unknown): LastPulledAtByTaskList {
+  return v.parse(recordOfValid(v.string()), stored);
 }
 
 function saveLastPulledAtByTaskList(

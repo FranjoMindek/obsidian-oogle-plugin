@@ -1,18 +1,25 @@
 import { requestUrl } from "obsidian";
 import type { JsonHttpResponse } from "../shared/types.ts";
 
-/** GETs JSON with a bearer token through `requestUrl`, which skips CORS. */
-export async function getJsonWithAccessToken({
+/** Calls a JSON API with a bearer token through `requestUrl`, which skips CORS. */
+export async function requestJsonWithAccessToken({
   url,
   accessToken,
+  method = "GET",
+  jsonBody,
 }: {
   url: string;
   accessToken: string;
+  method?: "GET" | "POST" | "PATCH" | "DELETE" | undefined;
+  jsonBody?: unknown;
 }): Promise<JsonHttpResponse> {
   const response = await requestUrl({
     url,
-    method: "GET",
+    method,
     headers: { Authorization: `Bearer ${accessToken}` },
+    ...(jsonBody === undefined
+      ? {}
+      : { contentType: "application/json", body: JSON.stringify(jsonBody) }),
     throw: false,
   });
   return {
