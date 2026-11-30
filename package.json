@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Google Tasks, Calendar and Drive integration for Obsidian",
-  "license": "0-BSD",
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {
