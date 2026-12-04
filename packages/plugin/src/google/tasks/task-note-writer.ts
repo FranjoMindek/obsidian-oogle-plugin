@@ -319,7 +319,7 @@ function writeProperties(
   frontmatter: Partial<TaskNoteFrontmatter>,
 ): void {
   for (const [key, value] of Object.entries(frontmatter)) {
-    if (value === undefined) delete stored[key];
+    if (value === undefined) Reflect.deleteProperty(stored, key);
     else stored[key] = value;
   }
 }

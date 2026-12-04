@@ -40,6 +40,29 @@ export default defineConfig(
     languageOptions: { globals: { ...globals.node } },
   },
   {
+    // Strict type-aware rules: they catch conditions that are always true,
+    // unhandled cases in switches, and other bugs the compiler lets through.
+    files: ["packages/*/src/**/*.{ts,tsx}", "packages/*/test/**/*.ts"],
+    extends: [tseslint.configs.strictTypeChecked],
+    rules: {
+      "@typescript-eslint/switch-exhaustiveness-check": "error",
+      // `onClick={() => save()}` is fine.
+      "@typescript-eslint/no-confusing-void-expression": [
+        "error",
+        { ignoreArrowShorthand: true },
+      ],
+      "@typescript-eslint/restrict-template-expressions": [
+        "error",
+        { allowNumber: true },
+      ],
+    },
+  },
+  {
+    // The Obsidian mock stubs classes with empty ones.
+    files: ["packages/plugin/test/obsidian-mock.ts"],
+    rules: { "@typescript-eslint/no-extraneous-class": "off" },
+  },
+  {
     // Solid 2's recommended rules, as its official templates ship them.
     files: ["packages/plugin/**/*.tsx"],
     ...solid,
@@ -51,7 +74,6 @@ export default defineConfig(
   },
   {
     files: ["packages/auth-worker/**/*.ts"],
-    extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: { globals: { ...globals.serviceworker } },
   },
 );

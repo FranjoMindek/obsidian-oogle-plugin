@@ -9,8 +9,8 @@ import {
   type GoogleTask,
   type GoogleTaskList,
   type GoogleTasksClient,
-  GoogleTasksApiError,
 } from "./google-tasks-client.ts";
+import { GoogleApiError } from "../google-api.ts";
 import type { GoogleTasksSettings } from "./google-tasks-settings.ts";
 import {
   googleTaskPatch,
@@ -24,6 +24,7 @@ import {
   wikilinkPath,
 } from "./task-note.ts";
 import { parseTaskNoteTitle, type TaskNoteWriter } from "./task-note-writer.ts";
+import { reportFailure } from "../../obsidian/report-failure.ts";
 
 /**
  * Sends task notes to Google: creates tasks for new notes, and moves and
@@ -67,8 +68,10 @@ export class TaskNotePusher {
     const push = previous
       .then(() => this.pushNote(note))
       .catch((error: unknown) => {
-        console.error(`Oogle: pushing ${note.path} to Google failed`, error);
-        new Notice(`Couldn't send ${note.basename} to Google Tasks.`);
+        reportFailure(error, {
+          action: `pushing ${note.path} to Google`,
+          notice: `Couldn't send ${note.basename} to Google Tasks.`,
+        });
       })
       .finally(() => {
         if (this.runningPushesByNote.get(note) === push) {
@@ -256,7 +259,7 @@ export class TaskNotePusher {
       const task = await client.getTask({ taskListId, taskId });
       return task.deleted ? undefined : task;
     } catch (error) {
-      if (error instanceof GoogleTasksApiError && error.isNotFound) {
+      if (error instanceof GoogleApiError && error.isGone) {
         return undefined;
       }
       throw error;

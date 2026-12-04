@@ -249,3 +249,101 @@ describe("parseGoogleCalendarEvent", () => {
     ).toBeUndefined();
   });
 });
+
+describe("repeating events", () => {
+  it("creates them with a rule and the device's time zone", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 200,
+      json: {
+        id: "s1",
+        start: { dateTime: "2026-12-01T09:00:00.000Z" },
+        end: { dateTime: "2026-12-01T10:00:00.000Z" },
+        recurrence: ["RRULE:FREQ=DAILY"],
+      },
+    });
+
+    const created = await new GoogleCalendarClient({
+      getValidAccessToken: () => Promise.resolve("a1"),
+    }).insertEvent({
+      calendarId: "c1",
+      fields: {
+        summary: "Standup",
+        description: "",
+        location: "",
+        start: { kind: "timed", instant: new Date("2026-12-01T09:00:00.000Z") },
+        end: { kind: "timed", instant: new Date("2026-12-01T10:00:00.000Z") },
+        recurrence: ["RRULE:FREQ=DAILY"],
+      },
+    });
+
+    expect(
+      vi.mocked(requestJsonWithAccessToken).mock.calls.at(-1)?.[0],
+    ).toMatchObject({
+      jsonBody: {
+        start: {
+          dateTime: "2026-12-01T09:00:00.000Z",
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
+        recurrence: ["RRULE:FREQ=DAILY"],
+      },
+    });
+    expect(created.recurrence).toEqual(["RRULE:FREQ=DAILY"]);
+  });
+
+  it("reads occurrences' series and original start", () => {
+    expect(
+      parseGoogleCalendarEvent(
+        {
+          id: "s1_20261215",
+          start: { date: "2026-12-16" },
+          end: { date: "2026-12-17" },
+          recurringEventId: "s1",
+          originalStartTime: { date: "2026-12-15" },
+        },
+        "c1",
+      ),
+    ).toMatchObject({
+      recurrence: [],
+      recurringEventId: "s1",
+      originalStart: { kind: "all-day", day: "2026-12-15" },
+    });
+  });
+
+  it("counts a series' occurrences before a time, deleted ones too", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 200,
+      json: { items: [{ id: "a" }, { id: "b", status: "cancelled" }] },
+    });
+
+    const count = await new GoogleCalendarClient({
+      getValidAccessToken: () => Promise.resolve("a1"),
+    }).countOccurrencesBefore({
+      calendarId: "c1",
+      seriesId: "s1",
+      before: new Date("2026-12-15T09:00:00.000Z"),
+    });
+
+    const url = new URL(
+      vi.mocked(requestJsonWithAccessToken).mock.calls.at(-1)?.[0].url ?? "",
+    );
+    expect(count).toBe(2);
+    expect(url.pathname).toBe("/calendar/v3/calendars/c1/events/s1/instances");
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      showDeleted: "true",
+      timeMax: "2026-12-15T09:00:00.000Z",
+    });
+  });
+
+  it("treats a gone series as missing", async () => {
+    vi.mocked(requestJsonWithAccessToken).mockResolvedValue({
+      status: 404,
+      json: {},
+    });
+
+    await expect(
+      new GoogleCalendarClient({
+        getValidAccessToken: () => Promise.resolve("a1"),
+      }).getEvent({ calendarId: "c1", eventId: "s1" }),
+    ).resolves.toBeUndefined();
+  });
+});

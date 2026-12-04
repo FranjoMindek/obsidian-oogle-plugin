@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  GoogleTasksApiError,
-  GoogleTasksClient,
-} from "../../../src/google/tasks/google-tasks-client.ts";
+import { GoogleApiError } from "../../../src/google/google-api.ts";
+import { GoogleTasksClient } from "../../../src/google/tasks/google-tasks-client.ts";
 import { requestJsonWithAccessToken } from "../../../src/obsidian/json-request.ts";
 import type { JsonHttpResponse } from "../../../src/shared/types.ts";
 
@@ -199,7 +197,7 @@ describe("GoogleTasksClient", () => {
     ).rejects.toThrow("500");
   });
 
-  it("turns error answers into GoogleTasksApiError", async () => {
+  it("turns error answers into GoogleApiError", async () => {
     answerGetsWith({
       status: 403,
       json: { error: { message: "Insufficient permission" } },
@@ -209,7 +207,7 @@ describe("GoogleTasksClient", () => {
       .listTaskLists()
       .catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(GoogleTasksApiError);
+    expect(error).toBeInstanceOf(GoogleApiError);
     expect(error).toMatchObject({ status: 403 });
     expect((error as Error).message).toContain("Insufficient permission");
   });

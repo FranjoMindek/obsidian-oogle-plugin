@@ -1,12 +1,9 @@
 import * as v from "valibot";
-import { requestJsonWithAccessToken } from "../../obsidian/json-request.ts";
+import { GoogleApi, GoogleApiError } from "../google-api.ts";
 import {
   arrayOfValid,
-  GOOGLE_API_ERROR_SCHEMA,
-  GOOGLE_LIST_PAGE_SCHEMA,
   optionalText,
   parseOrUndefined,
-  parseWithFallbacks,
   textOrEmpty,
 } from "../../shared/valibot.ts";
 
@@ -52,38 +49,27 @@ export interface GoogleTaskPatch {
   completed?: null;
 }
 
-export class GoogleTasksApiError extends Error {
-  readonly status: number;
-
-  constructor(status: number, description: string) {
-    super(`Google Tasks answered ${status}: ${description}`);
-    this.name = "GoogleTasksApiError";
-    this.status = status;
-  }
-
-  /** The task or list doesn't exist (anymore). */
-  get isNotFound(): boolean {
-    return this.status === 404 || this.status === 410;
-  }
-}
-
 /** Google's alias for the user's default task list. */
 export const DEFAULT_TASK_LIST_ID = "@default";
 
 /** One account's task lists and tasks. */
 export class GoogleTasksClient {
-  private readonly getValidAccessToken: () => Promise<string>;
+  private readonly api: GoogleApi;
 
   constructor({
     getValidAccessToken,
   }: {
     getValidAccessToken: () => Promise<string>;
   }) {
-    this.getValidAccessToken = getValidAccessToken;
+    this.api = new GoogleApi({
+      apiName: "Google Tasks",
+      getValidAccessToken,
+      pageSize: 100,
+    });
   }
 
   public listTaskLists(): Promise<GoogleTaskList[]> {
-    return this.getAllPages({
+    return this.api.getAllPages({
       url: new URL(`${GOOGLE_TASKS_API_URL}/users/@me/lists`),
       parseItem: parseGoogleTaskList,
     });
@@ -92,12 +78,12 @@ export class GoogleTasksClient {
   /** Accepts `DEFAULT_TASK_LIST_ID`, returning the list's real id. */
   public async getTaskList(taskListId: string): Promise<GoogleTaskList> {
     const taskList = parseGoogleTaskList(
-      await this.requestJson({
+      await this.api.requestJson({
         url: `${GOOGLE_TASKS_API_URL}/users/@me/lists/${encodeURIComponent(taskListId)}`,
       }),
     );
     if (!taskList) {
-      throw new GoogleTasksApiError(200, "the task list is malformed");
+      throw this.api.malformedAnswer("the task list");
     }
     return taskList;
   }
@@ -120,7 +106,7 @@ export class GoogleTasksClient {
       url.searchParams.set("updatedMin", updatedMin);
       url.searchParams.set("showDeleted", "true");
     }
-    return this.getAllPages({ url, parseItem: parseGoogleTask });
+    return this.api.getAllPages({ url, parseItem: parseGoogleTask });
   }
 
   public async getTask({
@@ -130,8 +116,8 @@ export class GoogleTasksClient {
     taskListId: string;
     taskId: string;
   }): Promise<GoogleTask> {
-    return parseGoogleTaskOrThrow(
-      await this.requestJson({ url: taskUrl({ taskListId, taskId }) }),
+    return this.parseTask(
+      await this.api.requestJson({ url: taskUrl({ taskListId, taskId }) }),
     );
   }
 
@@ -145,8 +131,8 @@ export class GoogleTasksClient {
     taskId: string;
     patch: GoogleTaskPatch;
   }): Promise<GoogleTask> {
-    return parseGoogleTaskOrThrow(
-      await this.requestJson({
+    return this.parseTask(
+      await this.api.requestJson({
         url: taskUrl({ taskListId, taskId }),
         method: "PATCH",
         jsonBody: patch,
@@ -168,8 +154,8 @@ export class GoogleTasksClient {
       `${GOOGLE_TASKS_API_URL}/lists/${encodeURIComponent(taskListId)}/tasks`,
     );
     if (parentTaskId) url.searchParams.set("parent", parentTaskId);
-    return parseGoogleTaskOrThrow(
-      await this.requestJson({
+    return this.parseTask(
+      await this.api.requestJson({
         url: url.href,
         method: "POST",
         jsonBody: fields,
@@ -197,8 +183,8 @@ export class GoogleTasksClient {
     if (destinationTaskListId) {
       url.searchParams.set("destinationTasklist", destinationTaskListId);
     }
-    return parseGoogleTaskOrThrow(
-      await this.requestJson({ url: url.href, method: "POST" }),
+    return this.parseTask(
+      await this.api.requestJson({ url: url.href, method: "POST" }),
     );
   }
 
@@ -211,63 +197,21 @@ export class GoogleTasksClient {
     taskId: string;
   }): Promise<void> {
     try {
-      await this.requestJson({
+      await this.api.requestJson({
         url: taskUrl({ taskListId, taskId }),
         method: "DELETE",
       });
     } catch (error) {
-      if (error instanceof GoogleTasksApiError && error.isNotFound) return;
+      if (error instanceof GoogleApiError && error.isGone) return;
       throw error;
     }
   }
 
-  private async getAllPages<T>({
-    url,
-    parseItem,
-  }: {
-    url: URL;
-    parseItem: (item: unknown) => T | undefined;
-  }): Promise<T[]> {
-    const items: T[] = [];
-    url.searchParams.set("maxResults", "100");
-    let pageToken: string | undefined;
-    do {
-      if (pageToken) url.searchParams.set("pageToken", pageToken);
-      const page = parseWithFallbacks(
-        GOOGLE_LIST_PAGE_SCHEMA,
-        await this.requestJson({ url: url.href }),
-      );
-      for (const item of page.items) {
-        const parsed = parseItem(item);
-        if (parsed) items.push(parsed);
-      }
-      pageToken = page.nextPageToken;
-    } while (pageToken);
-    return items;
-  }
-
-  private async requestJson({
-    url,
-    method,
-    jsonBody,
-  }: {
-    url: string;
-    method?: "GET" | "POST" | "PATCH" | "DELETE" | undefined;
-    jsonBody?: unknown;
-  }): Promise<unknown> {
-    const response = await requestJsonWithAccessToken({
-      url,
-      accessToken: await this.getValidAccessToken(),
-      method,
-      jsonBody,
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw new GoogleTasksApiError(
-        response.status,
-        parseGoogleErrorMessage(response.json),
-      );
-    }
-    return response.json;
+  /** The task in an answer; throws when it doesn't look like one. */
+  private parseTask(json: unknown): GoogleTask {
+    const task = parseGoogleTask(json);
+    if (!task) throw this.api.malformedAnswer("the task");
+    return task;
   }
 }
 
@@ -281,12 +225,6 @@ function taskUrl({
   return `${GOOGLE_TASKS_API_URL}/lists/${encodeURIComponent(taskListId)}/tasks/${encodeURIComponent(taskId)}`;
 }
 
-function parseGoogleTaskOrThrow(json: unknown): GoogleTask {
-  const task = parseGoogleTask(json);
-  if (!task) throw new GoogleTasksApiError(200, "the task is malformed");
-  return task;
-}
-
 function parseGoogleTaskList(item: unknown): GoogleTaskList | undefined {
   return parseOrUndefined(GOOGLE_TASK_LIST_SCHEMA, item);
 }
@@ -294,13 +232,6 @@ function parseGoogleTaskList(item: unknown): GoogleTaskList | undefined {
 /** Skips items without the fields every task has. */
 function parseGoogleTask(item: unknown): GoogleTask | undefined {
   return parseOrUndefined(GOOGLE_TASK_SCHEMA, item);
-}
-
-function parseGoogleErrorMessage(json: unknown): string {
-  return (
-    parseWithFallbacks(GOOGLE_API_ERROR_SCHEMA, json).error.message ??
-    "unknown error"
-  );
 }
 
 const GOOGLE_TASK_LIST_SCHEMA = v.object({

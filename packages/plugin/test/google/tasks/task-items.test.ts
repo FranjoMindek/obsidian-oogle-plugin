@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  isOverdue,
   openTasks,
+  overdueTasks,
   type TaskItem,
   parseTaskItem,
   tasksByDueDay,
@@ -75,6 +77,18 @@ describe("task lists for views", () => {
 
   it("lists open tasks by due date, undated last", () => {
     expect(openTasks(tasks).map(({ title }) => title)).toEqual(["D", "B", "C"]);
+  });
+
+  it("lists open tasks due before today as late", () => {
+    const late = [
+      ...tasks,
+      task({ title: "E", due: "2026-11-29", completed: true }),
+    ];
+    expect(overdueTasks(late, "2026-12-01").map(({ title }) => title)).toEqual([
+      "D",
+    ]);
+    expect(isOverdue(task({ due: "2026-12-01" }), "2026-12-01")).toBe(false);
+    expect(isOverdue(task({}), "2026-12-01")).toBe(false);
   });
 
   it("groups dated tasks by day", () => {

@@ -80,6 +80,7 @@ const MEETING: GoogleCalendarEvent = {
   attendees: [],
   organizedBySelf: true,
   reminders: { useDefault: true, overrides: [] },
+  recurrence: [],
   start: { kind: "timed", instant: new Date(2026, 11, 3, 10) },
   end: { kind: "timed", instant: new Date(2026, 11, 3, 11, 30) },
 };

@@ -1,5 +1,9 @@
-import { For, Match, Switch } from "solid-js";
-import { openTasks, tasksDueOn } from "../../../tasks/task-items.ts";
+import { For, Match, Show, Switch } from "solid-js";
+import {
+  openTasks,
+  overdueTasks,
+  tasksDueOn,
+} from "../../../tasks/task-items.ts";
 import { addDays, dateFromDayKey, dayKey } from "../calendar-dates.ts";
 import { calendarFormat } from "../calendar-format.ts";
 import { useCalendar } from "../calendar-context.ts";
@@ -8,8 +12,7 @@ import { TaskChip } from "../task-chip.tsx";
 import { IconButton, ariaBoolean } from "../ui.tsx";
 
 /**
- * Tasks in two tabs: due today, done or not, and every open task by due
- * date. **+** adds a task: due today from **Today**, undated from **All tasks**.
+ * Tasks in two tabs: late and due today, and every open task by due date. **+** adds a task: due today from **Today**, undated from **All tasks**.
  */
 export function TasksPanel() {
   const calendar = useCalendar();
@@ -60,16 +63,27 @@ export function TasksPanel() {
   );
 }
 
+/** Late tasks under **Overdue**, then today's, done or not. */
 function TodayTasks() {
   const calendar = useCalendar();
-  const tasks = () => tasksDueOn(calendar.visibleTasks, dayKey(calendar.today));
+  const overdue = () =>
+    overdueTasks(calendar.visibleTasks, dayKey(calendar.today));
+  const dueToday = () =>
+    tasksDueOn(calendar.visibleTasks, dayKey(calendar.today));
   return (
-    <For
-      each={tasks()}
+    <Show
+      when={overdue().length > 0 || dueToday().length > 0}
       fallback={<div class="oogle-empty-message">Nothing due today.</div>}
     >
-      {(task) => <TaskChip task={task} />}
-    </For>
+      <Show when={overdue().length > 0}>
+        <div class={["oogle-task-group-heading", "is-overdue"]}>Overdue</div>
+        <For each={overdue()}>{(task) => <TaskChip task={task} />}</For>
+        <Show when={dueToday().length > 0}>
+          <div class="oogle-task-group-heading">Today</div>
+        </Show>
+      </Show>
+      <For each={dueToday()}>{(task) => <TaskChip task={task} />}</For>
+    </Show>
   );
 }
 

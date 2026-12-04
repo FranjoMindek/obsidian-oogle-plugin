@@ -229,6 +229,7 @@ export function withPatch(
     ...(patch.location === undefined ? {} : { location: patch.location }),
     ...(patch.start ? { start: patch.start } : {}),
     ...(patch.end ? { end: patch.end } : {}),
+    ...(patch.recurrence ? { recurrence: patch.recurrence } : {}),
   };
 }
 

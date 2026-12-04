@@ -14,6 +14,7 @@ import {
   type TaskNotesByGoogleTaskId,
 } from "./task-note-index.ts";
 import type { NewTaskNote, TaskNoteWriter } from "./task-note-writer.ts";
+import { reportFailure } from "../../obsidian/report-failure.ts";
 
 export type TasksSyncTrigger = "manual" | "automatic";
 
@@ -143,10 +144,9 @@ export class GoogleTasksSync {
       try {
         await this.pullAccount({ account, taskNotesByGoogleTaskId });
       } catch (error) {
-        console.error(
-          `Oogle: pulling Google Tasks of ${account.email} failed`,
-          error,
-        );
+        reportFailure(error, {
+          action: `pulling Google Tasks of ${account.email}`,
+        });
         failedEmails.push(account.email);
       }
     }

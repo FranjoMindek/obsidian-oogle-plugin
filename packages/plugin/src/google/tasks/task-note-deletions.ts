@@ -8,6 +8,7 @@ import type { GoogleTasksSettings } from "./google-tasks-settings.ts";
 import { findTaskNotesByGoogleTaskId } from "./task-note-index.ts";
 import { parseTaskNote } from "./task-note.ts";
 import type { TaskNoteWriter } from "./task-note-writer.ts";
+import { reportFailure } from "../../obsidian/report-failure.ts";
 
 /**
  * Deletes the Google task of a task note deleted in Obsidian, when the user
@@ -60,7 +61,9 @@ export async function deleteGoogleTaskOfDeletedNote({
     }).deleteTask({ taskListId, taskId });
     new Notice(`Deleted ${title} in Google Tasks.`);
   } catch (error) {
-    console.error(`Oogle: deleting Google task ${taskId} failed`, error);
-    new Notice(`Couldn't delete ${title} in Google Tasks.`);
+    reportFailure(error, {
+      action: `deleting Google task ${taskId}`,
+      notice: `Couldn't delete ${title} in Google Tasks.`,
+    });
   }
 }

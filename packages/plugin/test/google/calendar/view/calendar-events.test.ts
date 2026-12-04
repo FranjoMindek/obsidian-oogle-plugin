@@ -110,6 +110,7 @@ function viewEvent(
       attendees: [],
       organizedBySelf: true,
       reminders: { useDefault: true, overrides: [] },
+      recurrence: [],
       ...event,
     },
     accountEmail: "ada@example.com",

@@ -7,6 +7,15 @@ import {
   type GoogleCalendarEventPatch,
   type NewGoogleCalendarEvent,
 } from "../google-calendar-client.ts";
+import {
+  endsAfterCount,
+  isFirstOccurrence,
+  occurrenceSplitInstant,
+  recurrenceEndingBefore,
+  seriesPatch,
+  splitSeries,
+} from "./recurring-event-changes.ts";
+import { reportFailure } from "../../../obsidian/report-failure.ts";
 
 /** An event as loaded, before the view gives it a color. */
 export interface LoadedEvent {
@@ -32,6 +41,12 @@ export class CalendarEventsStore {
   private loadedEvents: LoadedEvent[] = [];
   private loadedKey: string | undefined;
   private loadGeneration = 0;
+  private lastLoad: Parameters<CalendarEventsStore["load"]>[0] | undefined;
+  /** Series of shown occurrences, by `seriesCacheKey`. */
+  private seriesCache = new Map<
+    string,
+    Promise<GoogleCalendarEvent | undefined>
+  >();
 
   constructor({
     googleAccountManager,
@@ -67,7 +82,9 @@ export class CalendarEventsStore {
         ({ account, calendar }) => `${account.id}/${calendar.id}`,
       ),
     ].join("|");
+    this.lastLoad = { calendars, timeMin, timeMax };
     if (key === this.loadedKey && !force) return;
+    if (force) this.seriesCache.clear();
     this.loadedKey = key;
     const generation = ++this.loadGeneration;
 
@@ -85,10 +102,9 @@ export class CalendarEventsStore {
             calendar,
           }));
         } catch (error) {
-          console.error(
-            `Oogle: loading events of ${calendar.summary} failed`,
-            error,
-          );
+          reportFailure(error, {
+            action: `loading events of ${calendar.summary}`,
+          });
           return [];
         }
       }),
@@ -162,10 +178,146 @@ export class CalendarEventsStore {
     this.onChange();
   }
 
+  /** The series an occurrence belongs to, fetched once. */
+  public getSeries({
+    loadedEvent,
+    account,
+  }: {
+    loadedEvent: LoadedEvent;
+    account: GoogleAccount;
+  }): Promise<GoogleCalendarEvent | undefined> {
+    const seriesId = loadedEvent.event.recurringEventId;
+    if (!seriesId) return Promise.resolve(undefined);
+    const key = seriesCacheKey(loadedEvent);
+    let series = this.seriesCache.get(key);
+    if (!series) {
+      series = this.client(account).getEvent({
+        calendarId: loadedEvent.calendar.id,
+        eventId: seriesId,
+      });
+      void series.catch(() => this.seriesCache.delete(key));
+      this.seriesCache.set(key, series);
+    }
+    return series;
+  }
+
+  /**
+   * Edits an occurrence and the ones after it, or its whole series. Editing
+   * the ones after splits the series: it ends the day before, and a new
+   * series with the edit starts at the occurrence.
+   */
+  public async patchSeries({
+    loadedEvent,
+    account,
+    patch,
+    scope,
+  }: {
+    loadedEvent: LoadedEvent;
+    account: GoogleAccount;
+    patch: GoogleCalendarEventPatch;
+    scope: "following" | "all";
+  }): Promise<void> {
+    const series = await this.requireSeries(loadedEvent, account);
+    const client = this.client(account);
+    const calendarId = loadedEvent.calendar.id;
+    const occurrence = loadedEvent.event;
+    if (scope === "all" || isFirstOccurrence(occurrence, series)) {
+      await client.patchEvent({
+        calendarId,
+        eventId: series.id,
+        patch: seriesPatch({ patch, occurrence, series }),
+      });
+    } else {
+      const occurrencesBefore = endsAfterCount(series)
+        ? await client.countOccurrencesBefore({
+            calendarId,
+            seriesId: series.id,
+            before: occurrenceSplitInstant(occurrence),
+          })
+        : 0;
+      const split = splitSeries({
+        patch,
+        occurrence,
+        series,
+        occurrencesBefore,
+      });
+      await client.patchEvent({
+        calendarId,
+        eventId: series.id,
+        patch: {
+          recurrence: split.endedRecurrence,
+          start: series.start,
+          end: series.end,
+        },
+      });
+      await client.insertEvent({ calendarId, fields: split.following });
+    }
+    await this.reload();
+  }
+
+  /** Deletes an occurrence and the ones after it, or its whole series. */
+  public async deleteSeries({
+    loadedEvent,
+    account,
+    scope,
+    notifyGuests,
+  }: {
+    loadedEvent: LoadedEvent;
+    account: GoogleAccount;
+    scope: "following" | "all";
+    notifyGuests: boolean;
+  }): Promise<void> {
+    const series = await this.requireSeries(loadedEvent, account);
+    const client = this.client(account);
+    const calendarId = loadedEvent.calendar.id;
+    if (scope === "all" || isFirstOccurrence(loadedEvent.event, series)) {
+      await client.deleteEvent({
+        calendarId,
+        eventId: series.id,
+        notifyGuests,
+      });
+    } else {
+      await client.patchEvent({
+        calendarId,
+        eventId: series.id,
+        patch: {
+          recurrence: recurrenceEndingBefore(series, loadedEvent.event),
+          start: series.start,
+          end: series.end,
+        },
+      });
+    }
+    await this.reload();
+  }
+
+  /** Loads the last range again, e.g. after a series changed. */
+  public async reload(): Promise<void> {
+    if (this.lastLoad) await this.load({ ...this.lastLoad, force: true });
+  }
+
+  private async requireSeries(
+    loadedEvent: LoadedEvent,
+    account: GoogleAccount,
+  ): Promise<GoogleCalendarEvent> {
+    // Fresh: the cached series may be out of date.
+    this.seriesCache.delete(seriesCacheKey(loadedEvent));
+    const series = await this.getSeries({ loadedEvent, account });
+    if (!series) throw new Error("The event's series is gone");
+    return series;
+  }
+
   private client(account: GoogleAccount): GoogleCalendarClient {
     return new GoogleCalendarClient({
       getValidAccessToken: () =>
         this.googleAccountManager.getValidAccessToken(account.id),
     });
   }
+}
+
+function seriesCacheKey({
+  accountEmail,
+  calendar,
+  event,
+}: LoadedEvent): string {
+  return `${accountEmail}/${calendar.id}/${event.recurringEventId ?? ""}`;
 }

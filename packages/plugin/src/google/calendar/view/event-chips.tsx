@@ -15,6 +15,7 @@ const ONE_LINE_MINUTES = 45;
 
 /** A timed event in a day column, placed by `layoutTimedEvents`. */
 export function TimedEventBlock(props: { placed: PlacedTimedEvent }) {
+  const calendar = useCalendar();
   return (
     <EventElement
       viewEvent={props.placed.viewEvent}
@@ -24,6 +25,7 @@ export function TimedEventBlock(props: { placed: PlacedTimedEvent }) {
           "is-short":
             props.placed.endMinute - props.placed.startMinute <
             ONE_LINE_MINUTES,
+          "is-ongoing": isOngoing(props.placed.viewEvent, calendar.now),
         },
       ]}
       style={{
@@ -44,6 +46,16 @@ export function TimedEventBlock(props: { placed: PlacedTimedEvent }) {
         <div class="oogle-event-resize-handle" aria-hidden="true" />
       </Show>
     </EventElement>
+  );
+}
+
+/** Whether `now` is between the event's start and end. */
+function isOngoing({ event: { start, end } }: ViewEvent, now: Date): boolean {
+  return (
+    start.kind === "timed" &&
+    end.kind === "timed" &&
+    start.instant <= now &&
+    now < end.instant
   );
 }
 

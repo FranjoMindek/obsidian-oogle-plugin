@@ -330,6 +330,10 @@
   white-space: nowrap;
 }
 
+.oogle-task-chip.is-overdue .oogle-task-chip-title {
+  color: var(--text-error);
+}
+
 .oogle-task-chip.is-completed .oogle-task-chip-title {
   color: var(--text-faint);
   text-decoration: line-through;
@@ -684,6 +688,8 @@
   height: 0;
   border-top: 1px solid color-mix(in srgb, var(--oogle-today) 45%, transparent);
   pointer-events: none;
+  /* Over events, under drag previews. */
+  z-index: 2;
 }
 
 .oogle-now-label {
@@ -704,11 +710,29 @@
   left: 0;
   right: 0;
   top: calc(var(--oogle-now-offset, 0) * 24 * var(--oogle-hour-height));
-  height: 2px;
-  margin-top: -1px;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 2px;
   background-color: var(--oogle-today);
+  /* An outline in the page color keeps it readable over events. */
+  box-shadow: 0 0 0 1px var(--background-primary);
   pointer-events: none;
-  z-index: 1;
+  /* Over events, under drag previews. */
+  z-index: 2;
+}
+
+/* Like Notion Calendar: a short upright tick where the line starts. */
+.oogle-now-line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 13px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background-color: var(--oogle-today);
+  box-shadow: 0 0 0 1px var(--background-primary);
 }
 
 /* Events */
@@ -778,6 +802,29 @@
   gap: var(--size-2-2);
   padding-top: 0;
   padding-bottom: 0;
+}
+
+/* Events not happening now step back; hovering or selecting brings one forward. */
+.oogle-event-block:not(.is-ongoing, .is-selected, :hover, .is-drag-preview) {
+  opacity: 0.8;
+}
+
+/* Happening now: a stronger tint and a ring in its color. */
+.oogle-event-block.is-ongoing {
+  background-color: color-mix(
+    in srgb,
+    var(--oogle-source-color) 42%,
+    var(--background-primary)
+  );
+  box-shadow: inset 0 0 0 1px var(--oogle-source-color);
+}
+
+.oogle-event-block.is-ongoing:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--oogle-source-color) 50%,
+    var(--background-primary)
+  );
 }
 
 /* On one line the title wins; the time takes what is left. */
@@ -1108,6 +1155,74 @@
 
 .oogle-details-delete {
   margin-left: auto;
+}
+
+.oogle-details-repeat-select {
+  max-width: 100%;
+}
+
+/* Which occurrences of a repeating event an edit or delete changes. */
+.oogle-scope-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-3);
+  margin-bottom: var(--size-4-2);
+}
+
+/* Custom repeat modal. Buttons are scoped so Obsidian's button styles don't win. */
+.oogle-custom-repeat-modal {
+  --dialog-width: 380px;
+  width: min(380px, 100%);
+}
+
+.oogle-custom-repeat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.oogle-custom-repeat-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.oogle-custom-repeat-number {
+  width: 4.5em;
+}
+
+.oogle-custom-repeat-label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.oogle-custom-repeat-weekdays {
+  display: flex;
+  gap: var(--size-2-2);
+}
+
+.oogle-custom-repeat .oogle-custom-repeat-weekday {
+  width: 2.25em;
+  height: 2.25em;
+  padding: 0;
+  border-radius: 50%;
+  font-size: var(--font-ui-smaller);
+}
+
+.oogle-custom-repeat .oogle-custom-repeat-weekday.is-active {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.oogle-custom-repeat-ends {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.oogle-custom-repeat-ends input[type="date"]:disabled,
+.oogle-custom-repeat-ends input[type="number"]:disabled {
+  opacity: 0.5;
 }
 
 .oogle-details-actions {

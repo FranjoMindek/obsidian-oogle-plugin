@@ -2,7 +2,7 @@ import { debounce, ItemView, type WorkspaceLeaf } from "obsidian";
 import type { GoogleAccountManager } from "../../accounts/google-account-manager.ts";
 import type { GoogleTasksSync } from "../../tasks/google-tasks-sync.ts";
 import { mountCalendarApp } from "./calendar-app.tsx";
-import type { CalendarModel } from "./calendar-model.ts";
+import type { CalendarModel } from "./model/calendar-model.ts";
 
 export const CALENDAR_VIEW_TYPE = "oogle-calendar";
 
@@ -97,10 +97,11 @@ export class CalendarView extends ItemView {
     await model.loaded;
   }
 
-  override async onClose(): Promise<void> {
+  override onClose(): Promise<void> {
     this.disposeApp?.();
     this.disposeApp = undefined;
     this.model = undefined;
+    return Promise.resolve();
   }
 
   /** Starts a new event at the next hour of the selected day; for commands. */

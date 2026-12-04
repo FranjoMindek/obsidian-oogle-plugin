@@ -155,4 +155,5 @@ const EVENT: GoogleCalendarEvent = {
   attendees: GUESTS,
   organizedBySelf: true,
   reminders: { useDefault: true, overrides: [] },
+  recurrence: [],
 };

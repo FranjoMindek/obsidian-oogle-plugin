@@ -9,6 +9,7 @@ import {
 } from "../google-features.ts";
 import type { GoogleAccount, GoogleAccountSettings } from "./google-account.ts";
 import { signInErrorNotice, signInSuccessNotice } from "./sign-in-notices.ts";
+import { reportFailure } from "../../obsidian/report-failure.ts";
 
 /**
  * Connected Google accounts. Features ask it for access tokens, the settings
@@ -100,7 +101,7 @@ export class GoogleAccountManager {
         }),
       );
     } catch (error) {
-      console.error("Oogle: Google sign in failed", error);
+      reportFailure(error, { action: "Google sign in" });
       this.showNotice(signInErrorNotice(error));
     }
   }
@@ -152,7 +153,7 @@ export class GoogleAccountManager {
     try {
       await this.googleAuth.startSignIn(request);
     } catch (error) {
-      console.error("Oogle: couldn't start Google sign in", error);
+      reportFailure(error, { action: "starting Google sign in" });
       this.showNotice(signInErrorNotice(error));
     }
   }

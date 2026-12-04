@@ -36,6 +36,8 @@ export interface CalendarViewContext {
   selectedEvent: ViewEvent | undefined;
   /** An event being created, shown in the grid and the details panel. */
   draftEvent: ViewEvent | undefined;
+  /** The series of an occurrence, once `loadSeries` fetched it. */
+  seriesOf: (viewEvent: ViewEvent) => GoogleCalendarEvent | undefined;
   /** Visible calendars the user can add events to. */
   writableCalendars: WritableCalendar[];
   /** What the draft can become; the first is the default. */
@@ -113,6 +115,11 @@ export interface CalendarViewActions {
    * changes the draft.
    */
   updateEvent: (viewEvent: ViewEvent, patch: GoogleCalendarEventPatch) => void;
+  /**
+   * Opens **Custom repeat** for the event, starting from `recurrence`, and
+   * saves the rule picked.
+   */
+  chooseCustomRepeat: (viewEvent: ViewEvent, recurrence: string[]) => void;
   /** Asks to confirm, then deletes the event in Google. */
   deleteEvent: (viewEvent: ViewEvent) => void;
   /** Asks to confirm, then deletes every selected event and task. */
@@ -120,6 +127,8 @@ export interface CalendarViewActions {
   /** Cmd/Ctrl/Shift-click: adds an item to the selection or takes it out. */
   toggleSelected: (item: SelectedItem) => void;
   clearSelection: () => void;
+  /** Fetches the series of an occurrence, for `seriesOf`. */
+  loadSeries: (viewEvent: ViewEvent) => void;
   /** Right-click on an event or task. */
   openItemMenu: (mouseEvent: MouseEvent, item: SelectedItem) => void;
   /** Right-click on empty calendar space. */

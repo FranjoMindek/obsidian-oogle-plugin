@@ -67,16 +67,3 @@ export function parseOrUndefined<TSchema extends v.GenericSchema>(
   const result = v.safeParse(schema, input);
   return result.success ? result.output : undefined;
 }
-
-/** A page of a Google list endpoint: raw items and the next page's token. */
-export const GOOGLE_LIST_PAGE_SCHEMA = v.object({
-  items: v.fallback(v.array(v.unknown()), () => []),
-  nextPageToken: optionalText,
-});
-
-/** Google's error answer: `{ error: { message } }`, possibly missing. */
-export const GOOGLE_API_ERROR_SCHEMA = v.object({
-  error: v.fallback(v.object({ message: optionalText }), () => ({
-    message: undefined,
-  })),
-});

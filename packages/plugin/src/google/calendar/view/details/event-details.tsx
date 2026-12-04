@@ -24,6 +24,7 @@ import {
 } from "./details-parts.tsx";
 import { GuestsSection } from "./event-guests-section.tsx";
 import { RemindersSection } from "./event-reminders-section.tsx";
+import { RepeatRow } from "./event-repeat-row.tsx";
 
 /**
  * An event, like Notion Calendar's panel: title, time, calendar, guests,
@@ -92,6 +93,7 @@ export function EventDetails(props: { viewEvent: ViewEvent }) {
 
         <Section>
           <TimeRows viewEvent={props.viewEvent} readOnly={readOnly()} />
+          <RepeatRow viewEvent={props.viewEvent} readOnly={readOnly()} />
         </Section>
 
         <Section>

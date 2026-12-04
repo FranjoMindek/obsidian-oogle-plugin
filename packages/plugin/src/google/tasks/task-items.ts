@@ -54,6 +54,19 @@ export function tasksDueOn(
     .sort((a, b) => Number(a.completed) - Number(b.completed) || byTitle(a, b));
 }
 
+/** Open tasks due before today: the ones that are late. */
+export function isOverdue(task: TaskItem, todayKey: string): boolean {
+  return !task.completed && !!task.due && task.due < todayKey;
+}
+
+/** Late tasks, oldest first. */
+export function overdueTasks(
+  tasks: readonly TaskItem[],
+  todayKey: string,
+): TaskItem[] {
+  return openTasks(tasks).filter((task) => isOverdue(task, todayKey));
+}
+
 /** Open tasks, soonest due first, undated last. */
 export function openTasks(tasks: readonly TaskItem[]): TaskItem[] {
   return tasks

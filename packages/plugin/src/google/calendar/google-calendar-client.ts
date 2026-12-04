@@ -1,11 +1,9 @@
 import * as v from "valibot";
-import { requestJsonWithAccessToken } from "../../obsidian/json-request.ts";
+import { GoogleApi, GoogleApiError } from "../google-api.ts";
 import {
   arrayOfValid,
-  GOOGLE_LIST_PAGE_SCHEMA,
   optionalText,
   parseOrUndefined,
-  parseWithFallbacks,
   textOrEmpty,
 } from "../../shared/valibot.ts";
 
@@ -75,6 +73,15 @@ export interface GoogleCalendarEvent {
   reminders: GoogleEventReminders;
   /** Google Meet link. */
   hangoutLink?: string | undefined;
+  /**
+   * A series' repeat rules (`RRULE:...`, `EXDATE:...`); empty for single
+   * events and for occurrences, which point to their series instead.
+   */
+  recurrence: string[];
+  /** For an occurrence of a series: the series' id. */
+  recurringEventId?: string | undefined;
+  /** For an occurrence: when the series has it, before any move. */
+  originalStart?: GoogleCalendarEventTime | undefined;
 }
 
 /** The fields Oogle edits. */
@@ -87,46 +94,38 @@ export interface GoogleCalendarEventPatch {
   /** The whole guest list; Google emails guests about the change. */
   attendees?: GoogleEventAttendee[];
   reminders?: GoogleEventReminders;
+  /** Repeat rules; an empty list stops repeating. */
+  recurrence?: string[];
 }
 
-export class GoogleCalendarApiError extends Error {
-  readonly status: number;
-
-  constructor(status: number) {
-    super(`Google Calendar answered ${status}`);
-    this.name = "GoogleCalendarApiError";
-    this.status = status;
-  }
-
-  /** The event or calendar doesn't exist (anymore). */
-  get isGone(): boolean {
-    return this.status === 404 || this.status === 410;
-  }
-}
-
-/** What a new event needs. */
+/** What a new event needs, and what it can have. */
 export type NewGoogleCalendarEvent = Required<
   Pick<
     GoogleCalendarEventPatch,
     "summary" | "description" | "location" | "start" | "end"
   >
->;
+> &
+  Pick<GoogleCalendarEventPatch, "attendees" | "reminders" | "recurrence">;
 
 /** One account's calendars and events. */
 export class GoogleCalendarClient {
-  private readonly getValidAccessToken: () => Promise<string>;
+  private readonly api: GoogleApi;
 
   constructor({
     getValidAccessToken,
   }: {
     getValidAccessToken: () => Promise<string>;
   }) {
-    this.getValidAccessToken = getValidAccessToken;
+    this.api = new GoogleApi({
+      apiName: "Google Calendar",
+      getValidAccessToken,
+      pageSize: 250,
+    });
   }
 
   /** The calendars in the user's calendar list, primary first. */
   public async listCalendars(): Promise<GoogleCalendar[]> {
-    const calendars = await this.getAllPages({
+    const calendars = await this.api.getAllPages({
       url: new URL(`${GOOGLE_CALENDAR_API_URL}/users/me/calendarList`),
       parseItem: parseGoogleCalendar,
     });
@@ -151,10 +150,56 @@ export class GoogleCalendarClient {
     url.searchParams.set("timeMax", timeMax.toISOString());
     url.searchParams.set("singleEvents", "true");
     url.searchParams.set("orderBy", "startTime");
-    return this.getAllPages({
+    return this.api.getAllPages({
       url,
       parseItem: (item) => parseGoogleCalendarEvent(item, calendarId),
     });
+  }
+
+  /** An event or a series by id, `undefined` when it's gone. */
+  public async getEvent({
+    calendarId,
+    eventId,
+  }: {
+    calendarId: string;
+    eventId: string;
+  }): Promise<GoogleCalendarEvent | undefined> {
+    try {
+      const json = await this.api.requestJson({
+        url: `${eventsUrl(calendarId)}/${encodeURIComponent(eventId)}`,
+      });
+      return parseGoogleCalendarEvent(json, calendarId);
+    } catch (error) {
+      if (error instanceof GoogleApiError && error.isGone) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * How many occurrences a series has before `before`, deleted ones too, as
+   * a repeat count counts them.
+   */
+  public async countOccurrencesBefore({
+    calendarId,
+    seriesId,
+    before,
+  }: {
+    calendarId: string;
+    seriesId: string;
+    before: Date;
+  }): Promise<number> {
+    const url = new URL(
+      `${eventsUrl(calendarId)}/${encodeURIComponent(seriesId)}/instances`,
+    );
+    url.searchParams.set("showDeleted", "true");
+    url.searchParams.set("timeMax", before.toISOString());
+    const occurrences = await this.api.getAllPages({
+      url,
+      parseItem: () => true,
+    });
+    return occurrences.length;
   }
 
   /** Creates an event; returns it as Google stored it. */
@@ -165,8 +210,11 @@ export class GoogleCalendarClient {
     calendarId: string;
     fields: NewGoogleCalendarEvent;
   }): Promise<GoogleCalendarEvent> {
-    const json = await this.requestJson({
-      url: eventsUrl(calendarId),
+    const url = new URL(eventsUrl(calendarId));
+    // Like Google Calendar, guests get an invitation.
+    if (fields.attendees?.length) url.searchParams.set("sendUpdates", "all");
+    const json = await this.api.requestJson({
+      url: url.href,
       method: "POST",
       jsonBody: {
         summary: fields.summary,
@@ -174,10 +222,15 @@ export class GoogleCalendarClient {
         location: fields.location,
         start: newEventTimeBody(fields.start),
         end: newEventTimeBody(fields.end),
+        ...(fields.attendees
+          ? { attendees: attendeesBody(fields.attendees) }
+          : {}),
+        ...(fields.reminders ? { reminders: fields.reminders } : {}),
+        ...(fields.recurrence?.length ? { recurrence: fields.recurrence } : {}),
       },
     });
     const event = parseGoogleCalendarEvent(json, calendarId);
-    if (!event) throw new Error("Google Calendar returned a malformed event");
+    if (!event) throw this.api.malformedAnswer("the event");
     return event;
   }
 
@@ -199,9 +252,9 @@ export class GoogleCalendarClient {
     );
     url.searchParams.set("sendUpdates", notifyGuests ? "all" : "none");
     try {
-      await this.requestJson({ url: url.href, method: "DELETE" });
+      await this.api.requestJson({ url: url.href, method: "DELETE" });
     } catch (error) {
-      if (error instanceof GoogleCalendarApiError && error.isGone) return;
+      if (error instanceof GoogleApiError && error.isGone) return;
       throw error;
     }
   }
@@ -221,60 +274,14 @@ export class GoogleCalendarClient {
     );
     // Like Google Calendar, guests hear about changes to the guest list.
     if (patch.attendees) url.searchParams.set("sendUpdates", "all");
-    const json = await this.requestJson({
+    const json = await this.api.requestJson({
       url: url.href,
       method: "PATCH",
       jsonBody: googleEventPatchBody(patch),
     });
     const event = parseGoogleCalendarEvent(json, calendarId);
-    if (!event) throw new Error("Google Calendar returned a malformed event");
+    if (!event) throw this.api.malformedAnswer("the event");
     return event;
-  }
-
-  private async getAllPages<T>({
-    url,
-    parseItem,
-  }: {
-    url: URL;
-    parseItem: (item: unknown) => T | undefined;
-  }): Promise<T[]> {
-    const items: T[] = [];
-    url.searchParams.set("maxResults", "250");
-    let pageToken: string | undefined;
-    do {
-      if (pageToken) url.searchParams.set("pageToken", pageToken);
-      const page = parseWithFallbacks(
-        GOOGLE_LIST_PAGE_SCHEMA,
-        await this.requestJson({ url: url.href }),
-      );
-      for (const item of page.items) {
-        const parsed = parseItem(item);
-        if (parsed) items.push(parsed);
-      }
-      pageToken = page.nextPageToken;
-    } while (pageToken);
-    return items;
-  }
-
-  private async requestJson({
-    url,
-    method,
-    jsonBody,
-  }: {
-    url: string;
-    method?: "GET" | "POST" | "PATCH" | "DELETE" | undefined;
-    jsonBody?: unknown;
-  }): Promise<unknown> {
-    const response = await requestJsonWithAccessToken({
-      url,
-      accessToken: await this.getValidAccessToken(),
-      method,
-      jsonBody,
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw new GoogleCalendarApiError(response.status);
-    }
-    return response.json;
   }
 }
 
@@ -308,25 +315,32 @@ function googleEventPatchBody(
     ...(patch.location === undefined ? {} : { location: patch.location }),
     ...(patch.start ? { start: googleEventTimeBody(patch.start) } : {}),
     ...(patch.end ? { end: googleEventTimeBody(patch.end) } : {}),
-    ...(patch.attendees
-      ? {
-          attendees: patch.attendees.map((attendee) => ({
-            email: attendee.email,
-            responseStatus: attendee.responseStatus,
-            ...(attendee.optional ? { optional: true } : {}),
-          })),
-        }
-      : {}),
+    ...(patch.attendees ? { attendees: attendeesBody(patch.attendees) } : {}),
     ...(patch.reminders ? { reminders: patch.reminders } : {}),
+    ...(patch.recurrence ? { recurrence: patch.recurrence } : {}),
   };
 }
 
+function attendeesBody(
+  attendees: readonly GoogleEventAttendee[],
+): Record<string, unknown>[] {
+  return attendees.map((attendee) => ({
+    email: attendee.email,
+    responseStatus: attendee.responseStatus,
+    ...(attendee.optional ? { optional: true } : {}),
+  }));
+}
+
+/**
+ * Timed events carry the device's time zone: Google needs one to repeat
+ * them, and it keeps them at the same local time across daylight saving.
+ */
 function newEventTimeBody(
   time: GoogleCalendarEventTime,
 ): Record<string, string> {
   return time.kind === "all-day"
     ? { date: time.day }
-    : { dateTime: time.instant.toISOString() };
+    : { dateTime: time.instant.toISOString(), timeZone: localTimeZone() };
 }
 
 /** Clears the other field, so an event can switch between all-day and timed. */
@@ -335,7 +349,15 @@ function googleEventTimeBody(
 ): Record<string, string | null> {
   return time.kind === "all-day"
     ? { date: time.day, dateTime: null }
-    : { dateTime: time.instant.toISOString(), date: null };
+    : {
+        dateTime: time.instant.toISOString(),
+        timeZone: localTimeZone(),
+        date: null,
+      };
+}
+
+function localTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 function parseGoogleCalendar(item: unknown): GoogleCalendar | undefined {
@@ -453,10 +475,14 @@ const GOOGLE_EVENT_SCHEMA = v.pipe(
     })),
     reminders: REMINDERS_SCHEMA,
     hangoutLink: optionalText,
+    recurrence: arrayOfValid(v.string()),
+    recurringEventId: optionalText,
+    originalStartTime: v.fallback(v.optional(EVENT_TIME_SCHEMA), undefined),
   }),
-  v.transform(({ organizer, ...event }) => ({
+  v.transform(({ organizer, originalStartTime, ...event }) => ({
     ...event,
     organizedBySelf: organizer.self === true,
+    originalStart: originalStartTime,
   })),
 );
 

@@ -3,7 +3,10 @@ import type { App } from "obsidian";
 import type { GoogleAccountManager } from "../../accounts/google-account-manager.ts";
 import type { GoogleTasksSync } from "../../tasks/google-tasks-sync.ts";
 import { CalendarContext, useCalendar } from "./calendar-context.ts";
-import { type CalendarModel, createCalendarModel } from "./calendar-model.ts";
+import {
+  type CalendarModel,
+  createCalendarModel,
+} from "./model/calendar-model.ts";
 import { DetailsPanel } from "./details-panel.tsx";
 import { MainCalendar } from "./main-calendar.tsx";
 import { AccountsPanel } from "./sidebar/accounts-panel.tsx";
