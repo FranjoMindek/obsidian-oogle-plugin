@@ -1,6 +1,15 @@
 import * as v from "valibot";
-import { requestJsonWithAccessToken } from "../obsidian/json-request.ts";
+import type { HttpMethod, HttpClient } from "../shared/types.ts";
 import { optionalText, parseWithFallbacks } from "../shared/valibot.ts";
+
+/** Sends every request of `http` with a fresh access token. */
+export function withAccessToken(
+  http: HttpClient,
+  getValidAccessToken: () => Promise<string>,
+): HttpClient {
+  return async (request) =>
+    http({ ...request, accessToken: await getValidAccessToken() });
+}
 
 /** A failed call to a Google API, or an answer without the expected shape. */
 export class GoogleApiError extends Error {
@@ -32,22 +41,23 @@ export class GoogleApiError extends Error {
  */
 export class GoogleApi {
   private readonly apiName: string;
-  private readonly getValidAccessToken: () => Promise<string>;
+  private readonly http: HttpClient;
   private readonly pageSize: number;
 
   constructor({
     apiName,
-    getValidAccessToken,
+    http,
     pageSize,
   }: {
     /** For error messages, like `Google Tasks`. */
     apiName: string;
-    getValidAccessToken: () => Promise<string>;
+    /** Already sends the account's access token, see `withAccessToken`. */
+    http: HttpClient;
     /** The most items the API returns per page. */
     pageSize: number;
   }) {
     this.apiName = apiName;
-    this.getValidAccessToken = getValidAccessToken;
+    this.http = http;
     this.pageSize = pageSize;
   }
 
@@ -58,14 +68,13 @@ export class GoogleApi {
     jsonBody,
   }: {
     url: string;
-    method?: "GET" | "POST" | "PATCH" | "DELETE" | undefined;
+    method?: HttpMethod | undefined;
     jsonBody?: unknown;
   }): Promise<unknown> {
-    const response = await requestJsonWithAccessToken({
+    const response = await this.http({
       url,
-      accessToken: await this.getValidAccessToken(),
       method,
-      jsonBody,
+      body: jsonBody === undefined ? undefined : { json: jsonBody },
     });
     if (response.status < 200 || response.status >= 300) {
       throw new GoogleApiError({

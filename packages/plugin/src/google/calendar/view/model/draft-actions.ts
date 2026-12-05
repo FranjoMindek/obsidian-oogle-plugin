@@ -1,6 +1,5 @@
 import { Notice } from "obsidian";
 import { reportFailure } from "../../../../obsidian/report-failure.ts";
-import { accountsWithTasksOnThisDevice } from "../../../tasks/google-tasks-accounts.ts";
 import type { GoogleCalendarEvent } from "../../google-calendar-client.ts";
 import { dateFromDayKey, dayKey, startOfDay } from "../calendar-dates.ts";
 import { newEventTimes } from "../calendar-event-edits.ts";
@@ -23,7 +22,7 @@ export type DraftActions = ReturnType<typeof createDraftActions>;
  */
 export function createDraftActions(
   state: CalendarState,
-  { googleAccountManager, googleTasksSync }: CalendarModelDeps,
+  { googleAccountManager, taskNotes }: CalendarModelDeps,
 ) {
   /** Starts a draft; the form mounts fresh and focuses its title. */
   const beginDraft = (next: Draft) => {
@@ -45,7 +44,7 @@ export function createDraftActions(
     const calendar = state.defaultDraftCalendar();
     const canCreateTasks =
       !eventOnly &&
-      accountsWithTasksOnThisDevice(googleAccountManager).length > 0;
+      googleAccountManager.accountsWithAccessTo("tasks").length > 0;
     const kinds: DraftKind[] = [
       ...(calendar ? (["event"] as const) : []),
       ...(canCreateTasks ? (["task"] as const) : []),
@@ -91,7 +90,7 @@ export function createDraftActions(
 
   /** A task only draft, e.g. from the sidebar's **Add task**. */
   const startTaskDraft = (due: string | null) => {
-    if (accountsWithTasksOnThisDevice(googleAccountManager).length === 0) {
+    if (googleAccountManager.accountsWithAccessTo("tasks").length === 0) {
       new Notice("To create tasks, connect an account with Tasks access.");
       return;
     }
@@ -120,28 +119,17 @@ export function createDraftActions(
         .writableCalendars()
         .find(({ key }) => key === current.calendarKey) ??
       state.defaultDraftCalendar();
-    const account = googleAccountManager.connectedAccounts.find(
-      ({ email }) => email === writable?.accountEmail,
-    );
-    if (!writable || !account) return;
-    try {
-      const created = await state.eventsStore.insertEvent({
-        calendar: { account, calendar: writable.calendar },
-        fields: {
-          ...fields,
-          start: current.event.start,
-          end: current.event.end,
-          recurrence: current.event.recurrence,
-        },
-      });
+    if (!writable) return;
+    const created = await state.eventChanges.createEvent(writable, {
+      ...fields,
+      start: current.event.start,
+      end: current.event.end,
+      recurrence: current.event.recurrence,
+    });
+    if (created) {
       state.select({
         kind: "event",
-        key: `${writable.key}/${created.event.id}`,
-      });
-    } catch (error) {
-      reportFailure(error, {
-        action: "creating the event",
-        notice: "Couldn't create the event.",
+        key: `${writable.key}/${created.eventId}`,
       });
     }
   };
@@ -159,7 +147,7 @@ export function createDraftActions(
       return;
     }
     try {
-      const notePath = await googleTasksSync.createTask({
+      const notePath = await taskNotes.createTask({
         title: fields.title || "Untitled task",
         description: fields.description,
         due: current.task.due,

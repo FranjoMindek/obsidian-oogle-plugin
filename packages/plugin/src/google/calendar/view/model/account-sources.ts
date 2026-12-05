@@ -1,11 +1,7 @@
 import { flush } from "solid-js";
 import { reportFailure } from "../../../../obsidian/report-failure.ts";
-import { featuresFullyGrantedByScopes } from "../../../google-features.ts";
-import {
-  accountsWithTasksOnThisDevice,
-  googleTasksClientForAccount,
-} from "../../../tasks/google-tasks-accounts.ts";
 import type { GoogleTaskList } from "../../../tasks/google-tasks-client.ts";
+import { GoogleTasksClient } from "../../../tasks/google-tasks-client.ts";
 import { GoogleCalendarClient } from "../../google-calendar-client.ts";
 import type { CalendarsOfAccount } from "../calendar-view-context.ts";
 import type { CalendarModelDeps, CalendarState } from "./calendar-state.ts";
@@ -19,30 +15,27 @@ export function createAccountSources(
 ) {
   const loadCalendars = async () => {
     const byAccount = new Map<string, CalendarsOfAccount>();
+    for (const { email, access } of googleAccountManager.connectedAccounts) {
+      if (access.calendar !== "ready") {
+        byAccount.set(email, { status: "no-access" });
+      }
+    }
     await Promise.all(
-      googleAccountManager.connectedAccounts.map(async (account) => {
-        if (
-          !featuresFullyGrantedByScopes(account.grantedScopes).includes(
-            "calendar",
-          ) ||
-          !googleAccountManager.isSignedInOnThisDevice(account.id)
-        ) {
-          byAccount.set(account.email, { status: "no-access" });
-          return;
-        }
-        try {
-          const calendars = await new GoogleCalendarClient({
-            getValidAccessToken: () =>
-              googleAccountManager.getValidAccessToken(account.id),
-          }).listCalendars();
-          byAccount.set(account.email, { status: "loaded", calendars });
-        } catch (error) {
-          reportFailure(error, {
-            action: `loading calendars of ${account.email}`,
-          });
-          byAccount.set(account.email, { status: "failed" });
-        }
-      }),
+      googleAccountManager
+        .accountsWithAccessTo("calendar")
+        .map(async (account) => {
+          try {
+            const calendars = await new GoogleCalendarClient(
+              account,
+            ).listCalendars();
+            byAccount.set(account.email, { status: "loaded", calendars });
+          } catch (error) {
+            reportFailure(error, {
+              action: `loading calendars of ${account.email}`,
+            });
+            byAccount.set(account.email, { status: "failed" });
+          }
+        }),
     );
     state.setCalendarsByAccountEmail(byAccount);
   };
@@ -50,23 +43,20 @@ export function createAccountSources(
   const loadTaskLists = async () => {
     const byAccount = new Map<string, GoogleTaskList[]>();
     await Promise.all(
-      accountsWithTasksOnThisDevice(googleAccountManager).map(
-        async (account) => {
+      googleAccountManager
+        .accountsWithAccessTo("tasks")
+        .map(async (account) => {
           try {
             byAccount.set(
               account.email,
-              await googleTasksClientForAccount({
-                googleAccountManager,
-                account,
-              }).listTaskLists(),
+              await new GoogleTasksClient(account).listTaskLists(),
             );
           } catch (error) {
             reportFailure(error, {
               action: `loading task lists of ${account.email}`,
             });
           }
-        },
-      ),
+        }),
     );
     state.setTaskListsByAccountEmail(byAccount);
     flush();

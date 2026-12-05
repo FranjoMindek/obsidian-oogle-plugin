@@ -1,29 +1,45 @@
-import type { TFile } from "obsidian";
 import type OoglePlugin from "../../main.ts";
+import { obsidianTaskNoteVault } from "../../obsidian/obsidian-task-note-vault.ts";
 import { debouncePerKey } from "../../shared/debounce-per-key.ts";
-import { GoogleTasksSync } from "./google-tasks-sync.ts";
-import { deleteGoogleTaskOfDeletedNote } from "./task-note-deletions.ts";
-import { TaskNotePusher } from "./task-note-pusher.ts";
-import { TaskNoteWriter } from "./task-note-writer.ts";
+import { TaskNoteSync } from "./task-note-sync.ts";
 
-export function setupGoogleTasks(plugin: OoglePlugin): GoogleTasksSync {
-  const taskNoteWriter = new TaskNoteWriter(plugin.app, {
+/**
+ * Feeds task note sync Obsidian's events: note edits and deletions, the
+ * passing minutes, and the Tasks commands.
+ */
+export function setupGoogleTasks(plugin: OoglePlugin): TaskNoteSync {
+  const { app } = plugin;
+  const taskNoteSync = new TaskNoteSync({
+    vault: obsidianTaskNoteVault(app),
+    deviceStorage: app,
     settings: plugin.settings,
-  });
-  const googleTasksSync = new GoogleTasksSync(plugin.app, {
-    settings: plugin.settings,
-    googleAccountManager: plugin.googleAccountManager,
-    taskNoteWriter,
+    accountsWithTasksAccess: () =>
+      plugin.googleAccountManager.accountsWithAccessTo("tasks"),
   });
 
-  pushTaskNotesWhenEdited(plugin, taskNoteWriter);
-  deleteGoogleTasksOfDeletedNotes(plugin, taskNoteWriter);
+  // Obsidian saves while the user types, so push once a note is quiet.
+  const noteChangedSoon = debouncePerKey<string>({
+    callback: (path) => void taskNoteSync.handleNoteChanged(path),
+    waitMs: PUSH_AFTER_QUIET_MS,
+  });
+  plugin.registerEvent(
+    app.metadataCache.on("changed", (file) => noteChangedSoon.call(file.path)),
+  );
+  plugin.register(() => noteChangedSoon.cancelAll());
+  plugin.registerEvent(
+    app.metadataCache.on("deleted", (file, previousCache) => {
+      void taskNoteSync.handleNoteDeleted(
+        file.path,
+        previousCache?.frontmatter,
+      );
+    }),
+  );
 
-  plugin.app.workspace.onLayoutReady(() => {
-    void googleTasksSync.syncAllAccounts({ trigger: "automatic" });
+  app.workspace.onLayoutReady(() => {
+    void taskNoteSync.syncNow();
     plugin.registerInterval(
       window.setInterval(
-        () => googleTasksSync.syncIfIntervalPassed(),
+        () => taskNoteSync.syncIfIntervalPassed(),
         INTERVAL_CHECK_MS,
       ),
     );
@@ -32,58 +48,15 @@ export function setupGoogleTasks(plugin: OoglePlugin): GoogleTasksSync {
   plugin.addCommand({
     id: "sync-google-tasks",
     name: "Sync Google Tasks now",
-    callback: () => void googleTasksSync.syncAllAccounts({ trigger: "manual" }),
+    callback: () => void taskNoteSync.syncNow({ manual: true }),
   });
   plugin.addCommand({
     id: "redownload-google-tasks",
     name: "Download all Google Tasks again",
-    callback: () => void googleTasksSync.redownloadAllTasks(),
+    callback: () => void taskNoteSync.redownloadAllTasks(),
   });
 
-  return googleTasksSync;
-}
-
-/**
- * Pushes a task note once it has been quiet for a moment, since Obsidian
- * saves while the user types. New notes with `oogle-push-to-google: true`
- * become new Google tasks the same way.
- */
-function pushTaskNotesWhenEdited(
-  plugin: OoglePlugin,
-  taskNoteWriter: TaskNoteWriter,
-): void {
-  const pusher = new TaskNotePusher(plugin.app, {
-    settings: plugin.settings,
-    googleAccountManager: plugin.googleAccountManager,
-    taskNoteWriter,
-  });
-  const pushSoon = debouncePerKey<TFile>({
-    callback: (note) => void pusher.pushIfChanged(note),
-    waitMs: PUSH_AFTER_QUIET_MS,
-  });
-  plugin.registerEvent(
-    plugin.app.metadataCache.on("changed", (file) => pushSoon.call(file)),
-  );
-  plugin.register(() => pushSoon.cancelAll());
-}
-
-/** Deleting a task note can delete its Google task, see the setting. */
-function deleteGoogleTasksOfDeletedNotes(
-  plugin: OoglePlugin,
-  taskNoteWriter: TaskNoteWriter,
-): void {
-  plugin.registerEvent(
-    plugin.app.metadataCache.on("deleted", (note, previousCache) => {
-      void deleteGoogleTaskOfDeletedNote({
-        app: plugin.app,
-        settings: plugin.settings,
-        googleAccountManager: plugin.googleAccountManager,
-        taskNoteWriter,
-        deletedNotePath: note.path,
-        deletedNoteFrontmatter: previousCache?.frontmatter,
-      });
-    }),
-  );
+  return taskNoteSync;
 }
 
 const PUSH_AFTER_QUIET_MS = 3 * 1_000;

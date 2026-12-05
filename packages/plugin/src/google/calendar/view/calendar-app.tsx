@@ -1,12 +1,10 @@
 import { render } from "@solidjs/web";
-import type { App } from "obsidian";
-import type { GoogleAccountManager } from "../../accounts/google-account-manager.ts";
-import type { GoogleTasksSync } from "../../tasks/google-tasks-sync.ts";
 import { CalendarContext, useCalendar } from "./calendar-context.ts";
 import {
   type CalendarModel,
   createCalendarModel,
 } from "./model/calendar-model.ts";
+import type { CalendarModelDeps } from "./model/calendar-state.ts";
 import { DetailsPanel } from "./details-panel.tsx";
 import { MainCalendar } from "./main-calendar.tsx";
 import { AccountsPanel } from "./sidebar/accounts-panel.tsx";
@@ -17,12 +15,7 @@ import { IconButton } from "./ui.tsx";
 /** Renders the calendar into `containerEl`; returns its model and a dispose. */
 export function mountCalendarApp(
   containerEl: HTMLElement,
-  deps: {
-    app: App;
-    googleAccountManager: GoogleAccountManager;
-    googleTasksSync: GoogleTasksSync;
-    startWithSidebar: boolean;
-  },
+  deps: CalendarModelDeps & { startWithSidebar: boolean },
 ): { model: CalendarModel; dispose: () => void } {
   let model: CalendarModel | undefined;
   const dispose = render(() => {

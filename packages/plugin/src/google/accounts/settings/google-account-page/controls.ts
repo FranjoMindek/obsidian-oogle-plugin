@@ -1,12 +1,14 @@
 import type { App, SettingDefinition, SettingDefinitionGroup } from "obsidian";
 import { ConfirmationModal } from "obsidian";
 import { clickSettingPageBackButton } from "../../../../obsidian/browser.ts";
-import type { GoogleAccountManager } from "../../google-account-manager.ts";
-import type { GoogleAccount } from "../../google-account.ts";
+import type {
+  GoogleAccountManager,
+  ConnectedGoogleAccount,
+} from "../../google-account-manager.ts";
 
 interface AccountControlOptions {
   googleAccountManager: GoogleAccountManager;
-  account: GoogleAccount;
+  account: ConnectedGoogleAccount;
 }
 
 export function googleAccountControls(
@@ -22,11 +24,11 @@ export function googleAccountControls(
 function signInAgainSetting(options: AccountControlOptions): SettingDefinition {
   const { googleAccountManager, account } = options;
   return {
-    name: googleAccountManager.isSignedInOnThisDevice(account.id)
+    name: account.signedInOnThisDevice
       ? "Sign in again"
       : "Sign in on this device",
     desc: "Opens Google to renew access for this account.",
-    action: () => void googleAccountManager.signInAgain(account),
+    action: () => void googleAccountManager.signInAgain(account.id),
   };
 }
 
@@ -62,7 +64,7 @@ function confirmThenDisconnectAccount(
   app: App,
   options: {
     googleAccountManager: GoogleAccountManager;
-    account: GoogleAccount;
+    account: ConnectedGoogleAccount;
     /** Runs once the user confirms, before the account is removed. */
     beforeDisconnect?: () => void;
   },

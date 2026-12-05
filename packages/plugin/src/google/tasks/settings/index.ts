@@ -1,22 +1,24 @@
 import type { SettingDefinitionGroup } from "obsidian";
 import type { GoogleAccountManager } from "../../accounts/google-account-manager.ts";
-import { featuresFullyGrantedByScopes } from "../../google-features.ts";
 import {
+  type GoogleTasksSettings,
   MIN_TASKS_SYNC_INTERVAL_MINUTES,
   type WhenTaskDeletedInGoogle,
   type WhenTaskNoteDeleted,
 } from "../google-tasks-settings.ts";
-import type { GoogleTasksSync } from "../google-tasks-sync.ts";
+import type { TaskNoteSync } from "../task-note-sync.ts";
 
 /**
  * The **Google Tasks** group: turning sync on, where notes go, how often,
  * defaults for new tasks, and what deleting does.
  */
 export function googleTasksSettings({
-  googleTasksSync,
+  settings,
+  taskNoteSync,
   googleAccountManager,
 }: {
-  googleTasksSync: GoogleTasksSync;
+  settings: GoogleTasksSettings;
+  taskNoteSync: Pick<TaskNoteSync, "syncNow">;
   googleAccountManager: GoogleAccountManager;
 }): SettingDefinitionGroup {
   return {
@@ -55,7 +57,7 @@ export function googleTasksSettings({
           key: "tasksDefaultAccountEmail",
           options: defaultAccountOptions({
             googleAccountManager,
-            selectedEmail: googleTasksSync.settings.tasksDefaultAccountEmail,
+            selectedEmail: settings.tasksDefaultAccountEmail,
           }),
         },
       },
@@ -87,8 +89,7 @@ export function googleTasksSettings({
       {
         name: "Sync now",
         desc: "Pulls tasks changed in Google since the last sync.",
-        action: () =>
-          void googleTasksSync.syncAllAccounts({ trigger: "manual" }),
+        action: () => void taskNoteSync.syncNow({ manual: true }),
       },
     ],
   };
@@ -103,9 +104,7 @@ function defaultAccountOptions({
   selectedEmail: string;
 }): Record<string, string> {
   const emails = googleAccountManager.connectedAccounts
-    .filter((account) =>
-      featuresFullyGrantedByScopes(account.grantedScopes).includes("tasks"),
-    )
+    .filter(({ access }) => access.tasks !== "not-granted")
     .map(({ email }) => email);
   if (selectedEmail && !emails.includes(selectedEmail)) {
     emails.push(selectedEmail);

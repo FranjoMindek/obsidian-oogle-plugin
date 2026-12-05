@@ -14,6 +14,8 @@ export class StubGoogle {
   private readonly codes = new Map<string, PendingCode>();
   private readonly refreshTokens = new Map<string, string>();
   private issued = 0;
+  /** Google leaves the refresh token out on some sign ins. */
+  issueRefreshTokens = true;
 
   /** Returns the URL Google redirects the browser to. */
   consent(authorizeUrl: URL, choice: ConsentChoice): URL {
@@ -55,7 +57,7 @@ export class StubGoogle {
       expires_in: 3600,
       token_type: "Bearer",
       scope: [...this.scopesOf(email)].join(" "),
-      refresh_token: refreshToken,
+      refresh_token: this.issueRefreshTokens ? refreshToken : undefined,
       id_token: unsignedIdTokenWithClaims({
         sub: `sub-${email}`,
         email,

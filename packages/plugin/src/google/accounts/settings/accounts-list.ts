@@ -8,7 +8,7 @@ import {
 import type { GoogleAccountManager } from "../google-account-manager.ts";
 import { googleAccountSettingPage } from "./google-account-page/index.ts";
 
-export function googleAccountList(
+export function googleAccountsList(
   app: App,
   options: { googleAccountManager: GoogleAccountManager },
 ): SettingDefinitionList {
@@ -33,7 +33,7 @@ function connectAccountAction(
     action: () =>
       openConnectAccountModal(app, {
         onContinue: (selectedFeatures) => {
-          void options.googleAccountManager.connectNewAccount(selectedFeatures);
+          void options.googleAccountManager.connectAccount(selectedFeatures);
         },
       }),
   };

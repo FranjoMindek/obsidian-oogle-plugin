@@ -24,7 +24,8 @@ export class OogleSettingTab extends PluginSettingTab {
         googleAccountManager: this.plugin.googleAccountManager,
       }),
       googleTasksSettings({
-        googleTasksSync: this.plugin.googleTasksSync,
+        settings: this.plugin.settings,
+        taskNoteSync: this.plugin.taskNoteSync,
         googleAccountManager: this.plugin.googleAccountManager,
       }),
     ];
@@ -32,6 +33,6 @@ export class OogleSettingTab extends PluginSettingTab {
 
   override async setControlValue(key: string, value: unknown): Promise<void> {
     await super.setControlValue(key, value);
-    this.plugin.googleTasksSync.onSettingsChanged();
+    this.plugin.taskNoteSync.handleSettingsChanged();
   }
 }

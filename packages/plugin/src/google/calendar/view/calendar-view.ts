@@ -1,8 +1,9 @@
 import { debounce, ItemView, type WorkspaceLeaf } from "obsidian";
-import type { GoogleAccountManager } from "../../accounts/google-account-manager.ts";
-import type { GoogleTasksSync } from "../../tasks/google-tasks-sync.ts";
 import { mountCalendarApp } from "./calendar-app.tsx";
 import type { CalendarModel } from "./model/calendar-model.ts";
+import type { GoogleAccountManager } from "../../accounts/google-account-manager.ts";
+import type { GoogleTasksSettings } from "../../tasks/google-tasks-settings.ts";
+import type { CalendarTaskNotes } from "./model/calendar-state.ts";
 
 export const CALENDAR_VIEW_TYPE = "oogle-calendar";
 
@@ -12,7 +13,8 @@ export const CALENDAR_VIEW_TYPE = "oogle-calendar";
  */
 export class CalendarView extends ItemView {
   private readonly googleAccountManager: GoogleAccountManager;
-  private readonly googleTasksSync: GoogleTasksSync;
+  private readonly tasksSettings: GoogleTasksSettings;
+  private readonly taskNotes: CalendarTaskNotes;
   private model: CalendarModel | undefined;
   private disposeApp: (() => void) | undefined;
 
@@ -20,15 +22,18 @@ export class CalendarView extends ItemView {
     leaf: WorkspaceLeaf,
     {
       googleAccountManager,
-      googleTasksSync,
+      tasksSettings,
+      taskNotes,
     }: {
       googleAccountManager: GoogleAccountManager;
-      googleTasksSync: GoogleTasksSync;
+      tasksSettings: GoogleTasksSettings;
+      taskNotes: CalendarTaskNotes;
     },
   ) {
     super(leaf);
     this.googleAccountManager = googleAccountManager;
-    this.googleTasksSync = googleTasksSync;
+    this.tasksSettings = tasksSettings;
+    this.taskNotes = taskNotes;
   }
 
   override getViewType(): string {
@@ -52,7 +57,8 @@ export class CalendarView extends ItemView {
     const { model, dispose } = mountCalendarApp(this.contentEl, {
       app: this.app,
       googleAccountManager: this.googleAccountManager,
-      googleTasksSync: this.googleTasksSync,
+      tasksSettings: this.tasksSettings,
+      taskNotes: this.taskNotes,
       startWithSidebar,
     });
     this.model = model;

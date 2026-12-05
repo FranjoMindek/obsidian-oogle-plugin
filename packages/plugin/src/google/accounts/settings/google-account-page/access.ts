@@ -1,11 +1,12 @@
 import type { SettingDefinition, SettingDefinitionGroup } from "obsidian";
 import {
-  featuresFullyGrantedByScopes,
   GOOGLE_FEATURE_DISPLAY_NAMES,
   GOOGLE_FEATURES,
 } from "../../../google-features.ts";
-import type { GoogleAccountManager } from "../../google-account-manager.ts";
-import type { GoogleAccount } from "../../google-account.ts";
+import type {
+  GoogleAccountManager,
+  ConnectedGoogleAccount,
+} from "../../google-account-manager.ts";
 
 /**
  * The **Access** group on an account's page: what is allowed, **Allow ...**
@@ -13,26 +14,25 @@ import type { GoogleAccount } from "../../google-account.ts";
  */
 export function googleAccountAccess(options: {
   googleAccountManager: GoogleAccountManager;
-  account: GoogleAccount;
+  account: ConnectedGoogleAccount;
 }): SettingDefinitionGroup {
   const { googleAccountManager, account } = options;
-  const grantedFeatures = featuresFullyGrantedByScopes(account.grantedScopes);
   return {
     type: "group",
     heading: "Access",
     items: [
       ...GOOGLE_FEATURES.map((feature): SettingDefinition =>
-        grantedFeatures.includes(feature)
-          ? { name: GOOGLE_FEATURE_DISPLAY_NAMES[feature], desc: "Allowed." }
-          : {
+        account.access[feature] === "not-granted"
+          ? {
               name: `Allow ${GOOGLE_FEATURE_DISPLAY_NAMES[feature]}`,
               desc: "Opens Google to grant access.",
               action: () =>
-                void googleAccountManager.requestFeatureAccess(
-                  account,
+                void googleAccountManager.requestAdditionalFeature(
+                  account.id,
                   feature,
                 ),
-            },
+            }
+          : { name: GOOGLE_FEATURE_DISPLAY_NAMES[feature], desc: "Allowed." },
       ),
       {
         name: "Removing access",

@@ -77,15 +77,11 @@ export function seriesPatch({
   };
 }
 
-/** A series split at an occurrence, for edits of it and the ones after. */
-export interface SeriesSplit {
-  /** The series' recurrence, now ending the day before the occurrence. */
-  endedRecurrence: string[];
-  /** A new series from the occurrence on, with the edit. */
-  following: NewGoogleCalendarEvent;
-}
-
-export function splitSeries({
+/**
+ * A new series from an occurrence on, with the edit, for when the series is
+ * split there: see `recurrenceEndingBefore` for the part before.
+ */
+export function followingSeries({
   patch,
   occurrence,
   series,
@@ -96,28 +92,25 @@ export function splitSeries({
   series: GoogleCalendarEvent;
   /** For a series ending after a count, the occurrences the old part keeps. */
   occurrencesBefore: number;
-}): SeriesSplit {
+}): NewGoogleCalendarEvent {
   const start = patch.start ?? occurrence.start;
   const end = patch.end ?? occurrence.end;
   const dayShift = daysBetween(occurrence.start, start);
   return {
-    endedRecurrence: recurrenceEndingBefore(series, occurrence),
-    following: {
-      summary: patch.summary ?? occurrence.summary,
-      description: patch.description ?? occurrence.description,
-      location: patch.location ?? occurrence.location,
-      start,
-      end,
-      attendees: patch.attendees ?? occurrence.attendees,
-      reminders: patch.reminders ?? occurrence.reminders,
-      recurrence:
-        patch.recurrence ??
-        shiftedRecurrence({
-          recurrence: withCountReducedBy(series.recurrence, occurrencesBefore),
-          dayShift,
-          start,
-        }),
-    },
+    summary: patch.summary ?? occurrence.summary,
+    description: patch.description ?? occurrence.description,
+    location: patch.location ?? occurrence.location,
+    start,
+    end,
+    attendees: patch.attendees ?? occurrence.attendees,
+    reminders: patch.reminders ?? occurrence.reminders,
+    recurrence:
+      patch.recurrence ??
+      shiftedRecurrence({
+        recurrence: withCountReducedBy(series.recurrence, occurrencesBefore),
+        dayShift,
+        start,
+      }),
   };
 }
 

@@ -1,5 +1,6 @@
 import { flush } from "solid-js";
 import { dayKey, shiftDate, startOfDay } from "../calendar-dates.ts";
+import { eventRefOf } from "../calendar-event-changes.ts";
 import { localeFirstDayOfWeek } from "../calendar-format.ts";
 import type { CalendarViewContext } from "../calendar-view-context.ts";
 import { taskListSourceKey } from "../calendar-view-state.ts";
@@ -98,8 +99,7 @@ export function createCalendarModel(
     get draftEvent() {
       return state.draftEvent();
     },
-    seriesOf: (viewEvent) =>
-      state.seriesByEventKey().get(viewEvent.key) ?? undefined,
+    seriesOf: (viewEvent) => state.eventChanges.seriesOf(eventRefOf(viewEvent)),
     get writableCalendars() {
       return state.writableCalendars();
     },
@@ -118,7 +118,7 @@ export function createCalendarModel(
       return state.taskListChoices();
     },
     get tasksSyncEnabled() {
-      return deps.googleTasksSync.settings.tasksSyncEnabled;
+      return deps.tasksSettings.tasksSyncEnabled;
     },
     get accounts() {
       return state.accounts();
@@ -209,7 +209,7 @@ export function createCalendarModel(
       void sources.loadAll();
     },
     minutePassed: () => state.setNow(new Date()),
-    refreshEvents: () => void state.reloadEvents(),
+    refreshEvents: () => void state.eventChanges.reloadEvents(),
     loaded: sources.loadAll(),
     startNewEventDraft: () => {
       drafts.startDraftNow();

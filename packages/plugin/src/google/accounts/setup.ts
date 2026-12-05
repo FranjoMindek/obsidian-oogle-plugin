@@ -1,17 +1,20 @@
 import { Notice } from "obsidian";
 import type OoglePlugin from "../../main.ts";
-import { GoogleAuth } from "../auth/google-auth.ts";
+import { requestUrlHttpClient } from "../../obsidian/http-client.ts";
 import { parseGoogleOAuthConfig } from "../auth/google-oauth-config.ts";
-import type { SignInCallbackParams } from "../auth/sign-in/google-sign-in-flow.ts";
-import { GoogleAccountManager } from "./google-account-manager.ts";
+import {
+  GoogleAccountManager,
+  type SignInCallbackParams,
+} from "./google-account-manager.ts";
 
-export function setupGoogleAccounts(plugin: OoglePlugin): GoogleAccountManager {
-  const accountManager = new GoogleAccountManager({
+export function setupGoogleAccountManager(
+  plugin: OoglePlugin,
+): GoogleAccountManager {
+  const googleAccountManager = new GoogleAccountManager({
     settings: plugin.settings,
-    googleAuth: new GoogleAuth({
-      oauthConfig: parseGoogleOAuthConfig(import.meta.env),
-      obsidianSecretStorage: plugin.app.secretStorage,
-    }),
+    http: requestUrlHttpClient,
+    oauthConfig: parseGoogleOAuthConfig(import.meta.env),
+    secretStorage: plugin.app.secretStorage,
     saveSettings: () => plugin.saveSettings(),
     showNotice: (message) => new Notice(message),
   });
@@ -19,12 +22,12 @@ export function setupGoogleAccounts(plugin: OoglePlugin): GoogleAccountManager {
   plugin.registerObsidianProtocolHandler(
     SIGN_IN_CALLBACK_PROTOCOL_ACTION,
     (params) => {
-      void accountManager.handleSignInCallback(
+      void googleAccountManager.handleSignInCallback(
         signInCallbackParamsFromProtocolParams(params),
       );
     },
   );
-  return accountManager;
+  return googleAccountManager;
 }
 
 function signInCallbackParamsFromProtocolParams(

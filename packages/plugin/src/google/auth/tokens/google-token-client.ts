@@ -1,6 +1,5 @@
 import * as v from "valibot";
-import { postUrlEncodedForm } from "../../../obsidian/url-encoded-form.ts";
-import type { JsonHttpResponse } from "../../../shared/types.ts";
+import type { HttpClient, HttpResponse } from "../../../shared/types.ts";
 import { GOOGLE_REVOKE_URL } from "../../google-urls.ts";
 import { parseWithFallbacks } from "../../../shared/valibot.ts";
 import { GoogleAuthError } from "../google-auth-error.ts";
@@ -24,9 +23,17 @@ export interface GoogleTokenClientUrls {
  * The token endpoint adds the client credentials, so none are sent from here.
  */
 export class GoogleTokenClient {
+  private readonly http: HttpClient;
   private readonly tokenEndpointUrl: string;
 
-  constructor({ tokenEndpointUrl }: { tokenEndpointUrl: string }) {
+  constructor({
+    http,
+    tokenEndpointUrl,
+  }: {
+    http: HttpClient;
+    tokenEndpointUrl: string;
+  }) {
+    this.http = http;
     this.tokenEndpointUrl = tokenEndpointUrl;
   }
 
@@ -62,7 +69,7 @@ export class GoogleTokenClient {
 
   /** Revoking a refresh token removes the whole grant for that account. */
   public async revokeRefreshToken(token: string): Promise<void> {
-    const response = await postUrlEncodedForm(
+    const response = await this.postForm(
       GOOGLE_REVOKE_URL,
       new URLSearchParams({ token }),
     );
@@ -78,7 +85,7 @@ export class GoogleTokenClient {
   ): Promise<GoogleTokenResponse> {
     const requestedAt = Date.now();
 
-    const response = await postUrlEncodedForm(this.tokenEndpointUrl, body);
+    const response = await this.postForm(this.tokenEndpointUrl, body);
 
     if (response.status !== 200) {
       throw parseGoogleAuthError(response);
@@ -88,6 +95,10 @@ export class GoogleTokenClient {
       responseJson: response.json,
       requestedAtEpochMs: requestedAt,
     });
+  }
+
+  private postForm(url: string, form: URLSearchParams): Promise<HttpResponse> {
+    return this.http({ url, method: "POST", body: { form } });
   }
 }
 
@@ -113,7 +124,7 @@ function parseGoogleTokenResponse({
   };
 }
 
-function parseGoogleAuthError(response: JsonHttpResponse): GoogleAuthError {
+function parseGoogleAuthError(response: HttpResponse): GoogleAuthError {
   const body = parseWithFallbacks(OAUTH_ERROR_SCHEMA, response.json);
   return new GoogleAuthError(
     body.error ?? `http_${response.status}`,

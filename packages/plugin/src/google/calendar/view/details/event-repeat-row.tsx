@@ -1,4 +1,4 @@
-import { createEffect, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { useCalendar } from "../calendar-context.ts";
 import type { ViewEvent } from "../calendar-events.ts";
 import {
@@ -20,12 +20,6 @@ import { IconRow } from "./details-parts.tsx";
 export function RepeatRow(props: { viewEvent: ViewEvent; readOnly: boolean }) {
   const calendar = useCalendar();
   const event = () => props.viewEvent.event;
-  createEffect(
-    () => props.viewEvent,
-    (viewEvent) => {
-      if (isOccurrence(viewEvent.event)) calendar.actions.loadSeries(viewEvent);
-    },
-  );
 
   /** An occurrence repeats as its series; `undefined` while that loads. */
   const recurrence = (): string[] | undefined =>

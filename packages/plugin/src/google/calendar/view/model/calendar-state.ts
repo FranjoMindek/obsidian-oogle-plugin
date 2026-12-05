@@ -2,7 +2,8 @@ import type { App } from "obsidian";
 import { createEffect, createMemo, createSignal } from "solid-js";
 import type { GoogleAccountManager } from "../../../accounts/google-account-manager.ts";
 import type { GoogleTaskList } from "../../../tasks/google-tasks-client.ts";
-import type { GoogleTasksSync } from "../../../tasks/google-tasks-sync.ts";
+import type { GoogleTasksSettings } from "../../../tasks/google-tasks-settings.ts";
+import type { TaskNoteSync } from "../../../tasks/task-note-sync.ts";
 import {
   parseTaskItem,
   type TaskItem,
@@ -15,11 +16,13 @@ import {
 import { addDays, monthGridDays, startOfDay } from "../calendar-dates.ts";
 import { DRAFT_EVENT_KEY, type ViewEvent } from "../calendar-events.ts";
 import {
-  CalendarEventsStore,
-  type LoadedEvent,
+  createCalendarEventChanges,
+  googleCalendarClients,
   type VisibleCalendar,
-} from "../calendar-events-store.ts";
+} from "../calendar-event-changes.ts";
 import { localeFirstDayOfWeek } from "../calendar-format.ts";
+import { askRecurringScope } from "../recurring-scope.ts";
+import { reportFailure } from "../../../../obsidian/report-failure.ts";
 import type {
   CalendarsOfAccount,
   CalendarViewAccount,
@@ -44,8 +47,12 @@ export type CalendarState = ReturnType<typeof createCalendarState>;
 export interface CalendarModelDeps {
   app: App;
   googleAccountManager: GoogleAccountManager;
-  googleTasksSync: GoogleTasksSync;
+  tasksSettings: GoogleTasksSettings;
+  taskNotes: CalendarTaskNotes;
 }
+
+/** Creating and deleting tasks from the calendar, see `TaskNoteSync`. */
+export type CalendarTaskNotes = Pick<TaskNoteSync, "createTask" | "deleteTask">;
 
 /**
  * What is being created. It keeps both the event fields and the task
@@ -68,7 +75,7 @@ export interface Draft {
 export function createCalendarState({
   app,
   googleAccountManager,
-  googleTasksSync,
+  tasksSettings,
   startWithSidebar,
 }: CalendarModelDeps & { startWithSidebar: boolean }) {
   const [viewState, setViewState] = createSignal<CalendarViewState>(
@@ -92,22 +99,14 @@ export function createCalendarState({
   const [taskListsByAccountEmail, setTaskListsByAccountEmail] = createSignal<
     Map<string, GoogleTaskList[]> | undefined
   >();
-  const [loadedEvents, setLoadedEvents] = createSignal<readonly LoadedEvent[]>(
-    [],
-  );
-  /**
-   * Series of occurrences shown in details, by view key of the occurrence;
-   * `null` while loading or when it couldn't load.
-   */
-  const [seriesByEventKey, setSeriesByEventKey] = createSignal(
-    new Map<string, GoogleCalendarEvent | null>(),
-  );
   /** Connected accounts aren't reactive; this changes when they do. */
   const [accountsVersion, setAccountsVersion] = createSignal(0);
 
-  const eventsStore = new CalendarEventsStore({
-    googleAccountManager,
-    onChange: () => setLoadedEvents(eventsStore.events),
+  const eventChanges = createCalendarEventChanges({
+    calendarClientFor: googleCalendarClients(googleAccountManager),
+    askRecurringScope: (recurringScopes) =>
+      askRecurringScope(app, { recurringScopes }),
+    reportFailure,
   });
 
   /** Changes the view state and remembers it on this device. */
@@ -138,6 +137,10 @@ export function createCalendarState({
     accountsVersion();
     return googleAccountManager.connectedAccounts;
   };
+  const calendarAccounts = () => {
+    accountsVersion();
+    return googleAccountManager.accountsWithAccessTo("calendar");
+  };
 
   const today = createMemo(() => startOfDay(now()));
   const colorOfSource = (sourceKey: string) =>
@@ -167,7 +170,7 @@ export function createCalendarState({
 
   /** Calendars shown, which are also the ones events load from. */
   const visibleCalendars = createMemo((): VisibleCalendar[] =>
-    connectedAccounts().flatMap((account) => {
+    calendarAccounts().flatMap((account) => {
       const calendars = calendarsByAccountEmail().get(account.email);
       if (calendars?.status !== "loaded") return [];
       return calendars.calendars
@@ -180,19 +183,16 @@ export function createCalendarState({
               }),
             ),
         )
-        .map((calendar) => ({ account, calendar }));
+        .map((calendar) => ({ accountEmail: account.email, calendar }));
     }),
   );
 
   const writableCalendars = createMemo((): WritableCalendar[] =>
     visibleCalendars()
       .filter(({ calendar }) => calendar.canEditEvents)
-      .map(({ account, calendar }) => ({
-        key: calendarSourceKey({
-          accountEmail: account.email,
-          calendarId: calendar.id,
-        }),
-        accountEmail: account.email,
+      .map(({ accountEmail, calendar }) => ({
+        key: calendarSourceKey({ accountEmail, calendarId: calendar.id }),
+        accountEmail,
         calendar,
       })),
   );
@@ -207,7 +207,7 @@ export function createCalendarState({
 
   /** Loaded events of calendars still shown, in their colors. */
   const loadedVisibleEvents = createMemo((): ViewEvent[] =>
-    loadedEvents().flatMap((loaded) => {
+    eventChanges.events().flatMap((loaded) => {
       const sourceKey = calendarSourceKey({
         accountEmail: loaded.accountEmail,
         calendarId: loaded.calendar.id,
@@ -268,7 +268,7 @@ export function createCalendarState({
    */
   const defaultTaskListKey = () => {
     const choices = taskListChoices() ?? [];
-    const settings = googleTasksSync.settings;
+    const settings = tasksSettings;
     const remembered = choices.find(
       ({ key }) => key === viewState().newTaskListKey,
     );
@@ -321,31 +321,9 @@ export function createCalendarState({
   });
   createEffect(
     () => ({ range: loadRange(), calendars: visibleCalendars() }),
-    ({ range, calendars }) => void eventsStore.load({ calendars, ...range }),
+    ({ range, calendars }) =>
+      void eventChanges.loadEvents({ calendars, ...range }),
   );
-  /** Loads the events in view again, e.g. for changes made elsewhere. */
-  const reloadEvents = () => {
-    setSeriesByEventKey(new Map());
-    return eventsStore.load({
-      calendars: visibleCalendars(),
-      ...loadRange(),
-      force: true,
-    });
-  };
-
-  /** The loaded event behind a view event, with its account. */
-  const loadedEventOf = (viewEvent: ViewEvent) => {
-    const account = googleAccountManager.connectedAccounts.find(
-      ({ email }) => email === viewEvent.accountEmail,
-    );
-    const loadedEvent = eventsStore.events.find(
-      (loaded) =>
-        loaded.event.id === viewEvent.event.id &&
-        loaded.calendar.id === viewEvent.calendar.id &&
-        loaded.accountEmail === viewEvent.accountEmail,
-    );
-    return account && loadedEvent ? { account, loadedEvent } : undefined;
-  };
 
   return {
     viewState,
@@ -376,11 +354,8 @@ export function createCalendarState({
     visibleTasksByDay,
     setCalendarsByAccountEmail,
     setTaskListsByAccountEmail,
-    seriesByEventKey,
-    setSeriesByEventKey,
     setAccountsVersion,
-    eventsStore,
-    setLoadedEvents,
+    eventChanges,
     loadedVisibleEvents,
     visibleEvents,
     writableCalendars,
@@ -389,8 +364,6 @@ export function createCalendarState({
     defaultTaskListKey,
     accounts,
     colorOfSource,
-    reloadEvents,
-    loadedEventOf,
   };
 }
 

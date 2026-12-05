@@ -7,6 +7,7 @@ import {
   newTaskNoteProperties,
   parentsFirst,
   presentProperties,
+  resolveConflict,
   taskNoteBasename,
   taskNoteFrontmatter,
   syncedValuesFromGoogleTask,
@@ -135,6 +136,54 @@ describe("synced values", () => {
     expect(read("2026-12-01T10:00")).toBe("2026-12-01");
     expect(read("tomorrow")).toBeUndefined();
     expect(read(20261201)).toBeUndefined();
+  });
+});
+
+describe("resolveConflict", () => {
+  const synced = taskNoteFrontmatter({
+    task: { ...TASK, updated: "2026-12-01T10:00:00.000Z" },
+    taskList: { id: "l1", title: "Groceries" },
+    accountEmail: "ada@example.com",
+    parentWikilink: "[[t0]]",
+  });
+  const edited = { ...synced, title: "Buy oat milk" };
+  const resolve = (
+    frontmatter: Record<string, unknown>,
+    googleUpdated: string,
+    noteModifiedAt = Date.parse("2026-12-01T11:00:00.000Z"),
+  ) => resolveConflict({ frontmatter, noteModifiedAt, googleUpdated });
+
+  it("does nothing when neither side changed", () => {
+    expect(resolve(synced, "2026-12-01T10:00:00.000Z")).toEqual({
+      winner: "none",
+      conflict: false,
+    });
+  });
+
+  it("takes the side that changed", () => {
+    expect(resolve(edited, "2026-12-01T10:00:00.000Z")).toEqual({
+      winner: "obsidian",
+      conflict: false,
+    });
+    expect(resolve(synced, "2026-12-01T12:00:00.000Z")).toEqual({
+      winner: "google",
+      conflict: false,
+    });
+  });
+
+  it("takes the newer change when both changed, Obsidian on a tie", () => {
+    expect(resolve(edited, "2026-12-01T12:00:00.000Z")).toEqual({
+      winner: "google",
+      conflict: true,
+    });
+    expect(resolve(edited, "2026-12-01T10:30:00.000Z")).toEqual({
+      winner: "obsidian",
+      conflict: true,
+    });
+    expect(resolve(edited, "2026-12-01T11:00:00.000Z")).toEqual({
+      winner: "obsidian",
+      conflict: true,
+    });
   });
 });
 

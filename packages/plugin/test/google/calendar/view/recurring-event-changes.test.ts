@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { GoogleCalendarEvent } from "../../../../src/google/calendar/google-calendar-client.ts";
 import { untilValue } from "../../../../src/google/calendar/view/event-recurrence.ts";
 import {
+  followingSeries,
   isFirstOccurrence,
   recurrenceEndingBefore,
   seriesPatch,
-  splitSeries,
   withTimesForRecurrence,
 } from "../../../../src/google/calendar/view/recurring-event-changes.ts";
 
@@ -80,18 +80,16 @@ describe("seriesPatch", () => {
   });
 });
 
-describe("splitSeries", () => {
-  it("ends the series the day before and starts a new one with the edit", () => {
-    const split = splitSeries({
-      patch: { summary: "Sync", start: at(15, 10), end: at(15, 10, 30) },
-      occurrence,
-      series,
-      occurrencesBefore: 0,
-    });
-    expect(split.endedRecurrence).toEqual([
-      `RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=${untilValue("2026-12-14", false)}`,
-    ]);
-    expect(split.following).toMatchObject({
+describe("followingSeries", () => {
+  it("starts a new series with the edit at the occurrence", () => {
+    expect(
+      followingSeries({
+        patch: { summary: "Sync", start: at(15, 10), end: at(15, 10, 30) },
+        occurrence,
+        series,
+        occurrencesBefore: 0,
+      }),
+    ).toMatchObject({
       summary: "Sync",
       start: at(15, 10),
       end: at(15, 10, 30),
@@ -100,22 +98,25 @@ describe("splitSeries", () => {
   });
 
   it("gives the new series what is left of a count", () => {
-    const split = splitSeries({
+    const following = followingSeries({
       patch: {},
       occurrence,
       series: { ...series, recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=5"] },
       occurrencesBefore: 2,
     });
-    expect(split.endedRecurrence[0]).toMatch(
-      /^RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=/,
-    );
-    expect(split.following.recurrence).toEqual([
+    expect(following.recurrence).toEqual([
       "RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=3",
     ]);
   });
 });
 
 describe("recurrenceEndingBefore", () => {
+  it("ends the series the day before the occurrence", () => {
+    expect(recurrenceEndingBefore(series, occurrence)).toEqual([
+      `RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=${untilValue("2026-12-14", false)}`,
+    ]);
+  });
+
   it("keeps rules it can't read, with a new end", () => {
     expect(
       recurrenceEndingBefore(

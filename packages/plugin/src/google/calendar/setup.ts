@@ -11,7 +11,8 @@ export function setupGoogleCalendar(plugin: OoglePlugin): void {
     (leaf) =>
       new CalendarView(leaf, {
         googleAccountManager: plugin.googleAccountManager,
-        googleTasksSync: plugin.googleTasksSync,
+        tasksSettings: plugin.settings,
+        taskNotes: plugin.taskNoteSync,
       }),
   );
   plugin.addRibbonIcon("calendar-days", "Open calendar", () => {

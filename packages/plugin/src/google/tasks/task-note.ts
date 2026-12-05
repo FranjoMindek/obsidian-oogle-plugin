@@ -247,6 +247,75 @@ export function syncedValuesHash(values: TaskNoteSyncedValues): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+/**
+ * Which side a sync keeps when a note and its Google task may both have
+ * changed since the last sync. When both did, the newer change wins, and
+ * Google only when strictly newer.
+ */
+export interface ConflictResolution {
+  /** `none` when neither side changed. */
+  winner: "google" | "obsidian" | "none";
+  /** Both sides changed, so the losing change is dropped. */
+  conflict: boolean;
+}
+
+export function resolveConflict({
+  frontmatter,
+  noteModifiedAt,
+  googleUpdated,
+}: {
+  frontmatter: Record<string, unknown> | undefined;
+  /** Epoch ms of the note's last edit. */
+  noteModifiedAt: number;
+  /** The task's `updated` in Google, RFC 3339. */
+  googleUpdated: string;
+}): ConflictResolution {
+  const noteChanged = hasUnpushedEdits(frontmatter);
+  const googleChanged =
+    googleUpdated !== parseTaskNote(frontmatter).googleUpdated;
+  if (noteChanged && googleChanged) {
+    return {
+      winner:
+        Date.parse(googleUpdated) > noteModifiedAt ? "google" : "obsidian",
+      conflict: true,
+    };
+  }
+  if (noteChanged) return { winner: "obsidian", conflict: false };
+  if (googleChanged) return { winner: "google", conflict: false };
+  return { winner: "none", conflict: false };
+}
+
+/** Synced values changed since the last pull or push. */
+export function hasUnpushedEdits(
+  frontmatter: Record<string, unknown> | undefined,
+): boolean {
+  return (
+    syncedValuesHash(parseSyncedValuesFromNote(frontmatter)) !==
+    parseTaskNote(frontmatter).googleSyncedHash
+  );
+}
+
+/** The task title for notices, since the file name is an id. */
+export function taskNoteTitle({
+  path,
+  frontmatter,
+}: {
+  path: string;
+  frontmatter: Record<string, unknown> | undefined;
+}): string {
+  return parseTaskNote(frontmatter).title || notePathBasename(path);
+}
+
+/** `Tasks/abc.md` becomes `abc`. */
+export function notePathBasename(path: string): string {
+  return (path.split("/").at(-1) ?? path).replace(/\.md$/, "");
+}
+
+/** `Tasks/abc.md` becomes `Tasks`; a note at the vault root gives `""`. */
+export function notePathFolder(path: string): string {
+  return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+}
+
 /** The patchable fields as Oogle writes them. Moves are separate. */
 export function googleTaskPatch(values: TaskNoteSyncedValues): GoogleTaskPatch {
   return {
@@ -299,14 +368,6 @@ export function newTaskNoteBasename(title: string): string {
     .slice(0, 100)
     .trim();
   return basename || "New task";
-}
-
-/** A new task note: only frontmatter, the body is left for the user. */
-export function newTaskNoteContent(
-  /** Output of Obsidian's `stringifyYaml`. */
-  frontmatterYaml: string,
-): string {
-  return `---\n${frontmatterYaml}---\n`;
 }
 
 /** Leaves out absent properties, for writing a new note. */

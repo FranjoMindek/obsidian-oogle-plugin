@@ -1,13 +1,14 @@
 import { ConfirmationModal, Notice } from "obsidian";
 import { reportFailure } from "../../../../obsidian/report-failure.ts";
 import type { TaskItem } from "../../../tasks/task-items.ts";
+import { eventRefOf } from "../calendar-event-changes.ts";
 import type { ViewEvent } from "../calendar-events.ts";
 import type { SelectedItem } from "../calendar-view-context.ts";
 import {
   isOccurrence,
   type RecurringScope,
 } from "../recurring-event-changes.ts";
-import { appendScopeChoices } from "../recurring-scope.ts";
+import { appendRecurringScopeChoices } from "../recurring-scope.ts";
 import type { CalendarModelDeps, CalendarState } from "./calendar-state.ts";
 
 export type DeleteActions = ReturnType<typeof createDeleteActions>;
@@ -15,7 +16,7 @@ export type DeleteActions = ReturnType<typeof createDeleteActions>;
 /** Deleting selected events and tasks in Google, after a confirmation. */
 export function createDeleteActions(
   state: CalendarState,
-  { app, googleTasksSync }: CalendarModelDeps,
+  { app, taskNotes }: CalendarModelDeps,
 ) {
   /** Selected events and tasks, as what can be deleted and what can't. */
   const resolveItems = (items: readonly SelectedItem[]) => {
@@ -61,9 +62,9 @@ export function createDeleteActions(
     // One occurrence of a repeating event: which ones go. Several selected
     // items only delete those occurrences.
     const [onlyEvent] = deletableEvents;
-    const asksScope =
+    const asksRecurringScope =
       count === 1 && onlyEvent !== undefined && isOccurrence(onlyEvent.event);
-    let scope: RecurringScope = "this";
+    let recurringScope: RecurringScope = "this";
     const content = createFragment((fragment) => {
       fragment.createEl("p", {
         text: `Delete ${deletionSummary({
@@ -71,11 +72,11 @@ export function createDeleteActions(
           tasks,
         })} from Google?`,
       });
-      if (asksScope) {
-        appendScopeChoices(fragment, {
-          scopes: ["this", "following", "all"],
+      if (asksRecurringScope) {
+        appendRecurringScopeChoices(fragment, {
+          recurringScopes: ["this", "following", "all"],
           onChange: (next) => {
-            scope = next;
+            recurringScope = next;
           },
         });
       }
@@ -111,7 +112,7 @@ export function createDeleteActions(
                 events: deletableEvents,
                 tasks,
                 notifyGuests,
-                scope,
+                recurringScope,
               }),
           ),
       )
@@ -123,21 +124,22 @@ export function createDeleteActions(
     events,
     tasks,
     notifyGuests,
-    scope,
+    recurringScope,
   }: {
     events: readonly ViewEvent[];
     tasks: readonly TaskItem[];
     notifyGuests: boolean;
     /** For occurrences of repeating events. */
-    scope: RecurringScope;
+    recurringScope: RecurringScope;
   }) => {
     let failed = 0;
     for (const viewEvent of events) {
-      if (!(await deleteEvent(viewEvent, { notifyGuests, scope }))) failed++;
+      if (!(await deleteEvent(viewEvent, { notifyGuests, recurringScope })))
+        failed++;
     }
     for (const task of tasks) {
       try {
-        await googleTasksSync.deleteTask(task.notePath);
+        await taskNotes.deleteTask(task.notePath);
       } catch (error) {
         reportFailure(error, { action: `deleting ${task.notePath}` });
         failed++;
@@ -152,33 +154,10 @@ export function createDeleteActions(
   /** `true` once deleted. */
   const deleteEvent = async (
     viewEvent: ViewEvent,
-    { notifyGuests, scope }: { notifyGuests: boolean; scope: RecurringScope },
-  ): Promise<boolean> => {
-    const found = state.loadedEventOf(viewEvent);
-    if (!found) return false;
-    const { account, loadedEvent } = found;
-    try {
-      if (scope === "this" || !isOccurrence(loadedEvent.event)) {
-        await state.eventsStore.deleteEvent({
-          loadedEvent,
-          account,
-          notifyGuests,
-        });
-      } else {
-        await state.eventsStore.deleteSeries({
-          loadedEvent,
-          account,
-          scope,
-          notifyGuests,
-        });
-        state.setSeriesByEventKey(new Map());
-      }
-      return true;
-    } catch (error) {
-      reportFailure(error, { action: "deleting the event" });
-      return false;
-    }
-  };
+    options: { notifyGuests: boolean; recurringScope: RecurringScope },
+  ): Promise<boolean> =>
+    (await state.eventChanges.deleteEvent(eventRefOf(viewEvent), options)) ===
+    "saved";
 
   return { resolveItems, confirmAndDelete };
 }

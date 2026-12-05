@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import type { HttpClient } from "../../shared/types.ts";
 import { GoogleApi, GoogleApiError } from "../google-api.ts";
 import {
   arrayOfValid,
@@ -112,13 +113,14 @@ export class GoogleCalendarClient {
   private readonly api: GoogleApi;
 
   constructor({
-    getValidAccessToken,
+    http,
   }: {
-    getValidAccessToken: () => Promise<string>;
+    /** Already sends the account's access token, see `withAccessToken`. */
+    http: HttpClient;
   }) {
     this.api = new GoogleApi({
       apiName: "Google Calendar",
-      getValidAccessToken,
+      http,
       pageSize: 250,
     });
   }

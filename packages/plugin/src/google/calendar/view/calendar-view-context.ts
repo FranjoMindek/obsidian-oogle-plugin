@@ -36,7 +36,7 @@ export interface CalendarViewContext {
   selectedEvent: ViewEvent | undefined;
   /** An event being created, shown in the grid and the details panel. */
   draftEvent: ViewEvent | undefined;
-  /** The series of an occurrence, once `loadSeries` fetched it. */
+  /** The series of an occurrence; `undefined` while it loads. */
   seriesOf: (viewEvent: ViewEvent) => GoogleCalendarEvent | undefined;
   /** Visible calendars the user can add events to. */
   writableCalendars: WritableCalendar[];
@@ -127,8 +127,6 @@ export interface CalendarViewActions {
   /** Cmd/Ctrl/Shift-click: adds an item to the selection or takes it out. */
   toggleSelected: (item: SelectedItem) => void;
   clearSelection: () => void;
-  /** Fetches the series of an occurrence, for `seriesOf`. */
-  loadSeries: (viewEvent: ViewEvent) => void;
   /** Right-click on an event or task. */
   openItemMenu: (mouseEvent: MouseEvent, item: SelectedItem) => void;
   /** Right-click on empty calendar space. */

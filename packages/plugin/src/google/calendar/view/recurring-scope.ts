@@ -7,16 +7,16 @@ import type { RecurringScope } from "./recurring-event-changes.ts";
  */
 export function askRecurringScope(
   app: App,
-  { scopes }: { scopes: readonly RecurringScope[] },
+  { recurringScopes }: { recurringScopes: readonly RecurringScope[] },
 ): Promise<RecurringScope | undefined> {
   return new Promise((resolve) => {
-    let scope = scopes[0];
+    let recurringScope = recurringScopes[0];
     let chosen: RecurringScope | undefined;
     const content = createFragment((fragment) =>
-      appendScopeChoices(fragment, {
-        scopes,
+      appendRecurringScopeChoices(fragment, {
+        recurringScopes,
         onChange: (next) => {
-          scope = next;
+          recurringScope = next;
         },
       }),
     );
@@ -29,7 +29,7 @@ export function askRecurringScope(
           .setCta()
           .setInitialFocus()
           .onClick(() => {
-            chosen = scope;
+            chosen = recurringScope;
           }),
       )
       .addCancelButton();
@@ -42,15 +42,15 @@ export function askRecurringScope(
   });
 }
 
-/** Radio buttons for the scopes, the first checked. */
-export function appendScopeChoices(
+/** Radio buttons for the recurring scopes, the first checked. */
+export function appendRecurringScopeChoices(
   parentEl: DocumentFragment | HTMLElement,
   {
-    scopes,
+    recurringScopes,
     onChange,
   }: {
-    scopes: readonly RecurringScope[];
-    onChange: (scope: RecurringScope) => void;
+    recurringScopes: readonly RecurringScope[];
+    onChange: (recurringScope: RecurringScope) => void;
   },
 ): void {
   const groupEl = parentEl.createDiv({
@@ -58,22 +58,22 @@ export function appendScopeChoices(
     attr: { role: "radiogroup", "aria-label": "Apply to" },
   });
   const name = `oogle-scope-${Math.random().toString(36).slice(2)}`;
-  scopes.forEach((scope, index) => {
+  recurringScopes.forEach((recurringScope, index) => {
     const labelEl = groupEl.createEl("label", {
       cls: "oogle-confirm-checkbox",
     });
     const radioEl = labelEl.createEl("input", {
-      attr: { type: "radio", name, value: scope },
+      attr: { type: "radio", name, value: recurringScope },
     });
     radioEl.checked = index === 0;
     radioEl.addEventListener("change", () => {
-      if (radioEl.checked) onChange(scope);
+      if (radioEl.checked) onChange(recurringScope);
     });
-    labelEl.appendText(SCOPE_LABELS[scope]);
+    labelEl.appendText(RECURRING_SCOPE_LABELS[recurringScope]);
   });
 }
 
-const SCOPE_LABELS: Record<RecurringScope, string> = {
+const RECURRING_SCOPE_LABELS: Record<RecurringScope, string> = {
   this: "This event",
   following: "This and following events",
   all: "All events",
