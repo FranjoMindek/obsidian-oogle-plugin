@@ -143,8 +143,27 @@ export function createCalendarState({
   };
 
   const today = createMemo(() => startOfDay(now()));
+  /** Each calendar's color in Google, by source key. */
+  const googleColorsBySource = createMemo(() => {
+    const colors = new Map<string, string>();
+    for (const [accountEmail, calendars] of calendarsByAccountEmail()) {
+      if (calendars.status !== "loaded") continue;
+      for (const { id, backgroundColor } of calendars.calendars) {
+        if (!backgroundColor) continue;
+        colors.set(
+          calendarSourceKey({ accountEmail, calendarId: id }),
+          backgroundColor,
+        );
+      }
+    }
+    return colors;
+  });
+
+  /** The color picked in Oogle, else the calendar's color in Google. */
   const colorOfSource = (sourceKey: string) =>
-    viewState().colorsBySource[sourceKey] ?? defaultSourceColor(sourceKey);
+    viewState().colorsBySource[sourceKey] ??
+    googleColorsBySource().get(sourceKey) ??
+    defaultSourceColor(sourceKey);
 
   /**
    * Task notes, with the list id filled in for tasks not in Google yet: their
@@ -215,9 +234,7 @@ export function createCalendarState({
       if (viewState().hiddenSources.includes(sourceKey)) return [];
       const color =
         (loaded.event.colorId && GOOGLE_EVENT_COLORS[loaded.event.colorId]) ||
-        viewState().colorsBySource[sourceKey] ||
-        loaded.calendar.backgroundColor ||
-        defaultSourceColor(sourceKey);
+        colorOfSource(sourceKey);
       return [{ ...loaded, key: `${sourceKey}/${loaded.event.id}`, color }];
     }),
   );
@@ -235,10 +252,7 @@ export function createCalendarState({
       event: { ...current.event, calendarId: calendar.calendar.id },
       accountEmail: calendar.accountEmail,
       calendar: calendar.calendar,
-      color:
-        viewState().colorsBySource[calendar.key] ??
-        calendar.calendar.backgroundColor ??
-        defaultSourceColor(calendar.key),
+      color: colorOfSource(calendar.key),
     };
   });
 
